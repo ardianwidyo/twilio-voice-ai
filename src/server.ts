@@ -1,0 +1,131 @@
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import formbody from "@fastify/formbody";
+import websocket from "@fastify/websocket";
+import twilio from "twilio";
+import { z } from "zod";
+import type { AppConfig } from "./config.js";
+import { getPersona } from "./agent/personas.js";
+import { defaultTools } from "./agent/tools.js";
+import type { LlmProvider } from "./llm/types.js";
+import { parseInbound } from "./relay/protocol.js";
+import { CallSession } from "./relay/session.js";
+import { conversationRelayTwiml, handoffTwiml } from "./twiml.js";
+
+export interface BuildOptions {
+  config: AppConfig;
+  provider: LlmProvider;
+  /** Inject a Twilio REST client in tests. */
+  twilioClient?: Pick<twilio.Twilio, "calls">;
+  logger?: boolean | object;
+}
+
+export async function buildServer({ config, provider, twilioClient, logger }: BuildOptions): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: logger ?? {
+      level: config.LOG_LEVEL,
+      ...(process.env.NODE_ENV !== "production" ? { transport: { target: "pino-pretty" } } : {}),
+    },
+    trustProxy: true,
+  });
+
+  await app.register(formbody);
+  await app.register(websocket);
+
+  const persona = getPersona(config.AGENT_PERSONA);
+  const tools = defaultTools({ humanFallback: Boolean(config.HUMAN_FALLBACK_NUMBER) });
+  const activeSessions = new Set<CallSession>();
+
+  /** Base URL Twilio used to reach us (needed for wss:// URL and signature checks). */
+  const baseUrl = (req: FastifyRequest): string =>
+    config.PUBLIC_BASE_URL?.replace(/\/$/, "") ?? `${req.protocol}://${req.host}`;
+
+  const verifyTwilio = (req: FastifyRequest): boolean => {
+    if (!config.TWILIO_VALIDATE_SIGNATURE) return true;
+    if (!config.TWILIO_AUTH_TOKEN) {
+      req.log.warn("TWILIO_VALIDATE_SIGNATURE=true but TWILIO_AUTH_TOKEN is missing; rejecting request");
+      return false;
+    }
+    const signature = req.headers["x-twilio-signature"];
+    if (typeof signature !== "string") return false;
+    const url = baseUrl(req) + req.url;
+    return twilio.validateRequest(config.TWILIO_AUTH_TOKEN, signature, url, (req.body ?? {}) as Record<string, string>);
+  };
+
+  app.get("/health", async () => ({
+    ok: true,
+    provider: provider.name,
+    model: provider.model,
+    persona: persona.key,
+    activeCalls: activeSessions.size,
+  }));
+
+  // Twilio "A call comes in" webhook (and the URL used for outbound calls).
+  app.post("/voice", async (req, reply) => {
+    if (!verifyTwilio(req)) return reply.code(403).send("Invalid Twilio signature");
+    return reply.type("text/xml").send(conversationRelayTwiml(config, persona, baseUrl(req)));
+  });
+
+  // <Connect action>: called after the ConversationRelay session ends.
+  app.post("/voice/handoff", async (req, reply) => {
+    if (!verifyTwilio(req)) return reply.code(403).send("Invalid Twilio signature");
+    const body = (req.body ?? {}) as Record<string, string | undefined>;
+    req.log.info({ callSid: body.CallSid, status: body.SessionStatus, handoff: body.HandoffData }, "relay session finished");
+    return reply.type("text/xml").send(handoffTwiml(body.HandoffData, config.HUMAN_FALLBACK_NUMBER));
+  });
+
+  // Outbound trigger so judges can get a call on their own phone.
+  const OutboundBody = z.object({ to: z.string().regex(/^\+[1-9]\d{6,14}$/, "Use E.164 format, e.g. +14155550123") });
+  app.post("/calls/outbound", async (req, reply) => {
+    if (!config.OUTBOUND_CALL_TOKEN) return reply.code(404).send({ error: "Outbound calls are disabled" });
+    if (req.headers.authorization !== `Bearer ${config.OUTBOUND_CALL_TOKEN}`) {
+      return reply.code(401).send({ error: "Unauthorized" });
+    }
+    const parsed = OutboundBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message });
+
+    const client =
+      twilioClient ??
+      (config.TWILIO_ACCOUNT_SID && config.TWILIO_AUTH_TOKEN
+        ? twilio(config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN)
+        : undefined);
+    if (!client || !config.TWILIO_PHONE_NUMBER) {
+      return reply.code(500).send({ error: "Twilio credentials or TWILIO_PHONE_NUMBER missing" });
+    }
+    const call = await client.calls.create({
+      to: parsed.data.to,
+      from: config.TWILIO_PHONE_NUMBER,
+      url: `${baseUrl(req)}/voice`,
+    });
+    req.log.info({ callSid: call.sid, to: parsed.data.to }, "outbound call created");
+    return { callSid: call.sid };
+  });
+
+  // ConversationRelay WebSocket.
+  app.get("/relay", { websocket: true }, (socket, req) => {
+    const session = new CallSession({
+      provider,
+      persona,
+      tools,
+      logger: req.log,
+      send: (msg) => {
+        if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));
+      },
+    });
+    activeSessions.add(session);
+
+    socket.on("message", (data) => {
+      const msg = parseInbound(data.toString());
+      if (!msg) return req.log.warn({ data: data.toString().slice(0, 200) }, "ignoring malformed relay message");
+      // Not awaited on purpose: an `interrupt` must be handled while a reply is still streaming.
+      void session.handle(msg);
+    });
+
+    socket.on("close", () => {
+      activeSessions.delete(session);
+      void session.close();
+      req.log.info({ callSid: session.callSid }, "relay socket closed");
+    });
+  });
+
+  return app;
+}

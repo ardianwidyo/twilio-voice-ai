@@ -1,0 +1,85 @@
+import { afterEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
+import twilio from "twilio";
+import type { FastifyInstance } from "fastify";
+import { buildServer } from "../src/server.js";
+import { MockProvider } from "../src/llm/mock.js";
+import { handoffTwiml } from "../src/twiml.js";
+import { testConfig } from "./helpers.js";
+
+let app: FastifyInstance | undefined;
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+describe("HTTP routes", () => {
+  it("returns ConversationRelay TwiML on /voice", async () => {
+    app = await buildServer({ config: testConfig(), provider: new MockProvider(), logger: false });
+    const res = await app.inject({ method: "POST", url: "/voice", payload: "CallSid=CA1", headers: { "content-type": "application/x-www-form-urlencoded" } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toContain("text/xml");
+    expect(res.body).toContain("<ConversationRelay");
+    expect(res.body).toContain('url="wss://example.ngrok.app/relay"');
+    expect(res.body).toContain('action="https://example.ngrok.app/voice/handoff"');
+  });
+
+  it("rejects /voice without a valid Twilio signature when validation is on", async () => {
+    const config = testConfig({ TWILIO_VALIDATE_SIGNATURE: "true", TWILIO_AUTH_TOKEN: "secret" });
+    app = await buildServer({ config, provider: new MockProvider(), logger: false });
+    const bad = await app.inject({ method: "POST", url: "/voice", payload: "CallSid=CA1", headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "nope" } });
+    expect(bad.statusCode).toBe(403);
+
+    const params = { CallSid: "CA1" };
+    const signature = twilio.getExpectedTwilioSignature("secret", "https://example.ngrok.app/voice", params);
+    const good = await app.inject({ method: "POST", url: "/voice", payload: "CallSid=CA1", headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": signature } });
+    expect(good.statusCode).toBe(200);
+  });
+
+  it("protects and performs the outbound call trigger", async () => {
+    const created: unknown[] = [];
+    const fakeClient = { calls: { create: async (opts: unknown) => (created.push(opts), { sid: "CA_OUT" }) } };
+    const config = testConfig({ OUTBOUND_CALL_TOKEN: "t0ken", TWILIO_PHONE_NUMBER: "+15550009999" });
+    app = await buildServer({ config, provider: new MockProvider(), logger: false, twilioClient: fakeClient as never });
+
+    const unauth = await app.inject({ method: "POST", url: "/calls/outbound", payload: { to: "+6281234567890" } });
+    expect(unauth.statusCode).toBe(401);
+
+    const badNumber = await app.inject({ method: "POST", url: "/calls/outbound", payload: { to: "0812" }, headers: { authorization: "Bearer t0ken" } });
+    expect(badNumber.statusCode).toBe(400);
+
+    const ok = await app.inject({ method: "POST", url: "/calls/outbound", payload: { to: "+6281234567890" }, headers: { authorization: "Bearer t0ken" } });
+    expect(ok.json()).toEqual({ callSid: "CA_OUT" });
+    expect(created[0]).toEqual({ to: "+6281234567890", from: "+15550009999", url: "https://example.ngrok.app/voice" });
+  });
+
+  it("dials the human fallback only for live-agent-handoff", () => {
+    expect(handoffTwiml(JSON.stringify({ reasonCode: "live-agent-handoff" }), "+15551230000")).toContain("<Dial>+15551230000</Dial>");
+    expect(handoffTwiml(JSON.stringify({ reasonCode: "end-call" }), "+15551230000")).toContain("<Hangup/>");
+    expect(handoffTwiml(undefined, undefined)).toContain("<Hangup/>");
+  });
+});
+
+describe("ConversationRelay WebSocket", () => {
+  it("answers a prompt end to end", async () => {
+    app = await buildServer({ config: testConfig(), provider: new MockProvider(), logger: false });
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = app.server.address() as { port: number };
+
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/relay`);
+    await new Promise((r) => ws.once("open", r));
+    const tokens: string[] = [];
+    const finished = new Promise<void>((resolve) => {
+      ws.on("message", (raw) => {
+        const msg = JSON.parse(raw.toString()) as { type: string; token: string; last: boolean };
+        if (msg.type === "text") tokens.push(msg.token);
+        if (msg.type === "text" && msg.last) resolve();
+      });
+    });
+    ws.send(JSON.stringify({ type: "setup", sessionId: "VX", callSid: "CA", from: "+1", to: "+2" }));
+    ws.send(JSON.stringify({ type: "prompt", voicePrompt: "testing", last: true }));
+    await finished;
+    ws.close();
+    expect(tokens.join("")).toBe("You said: testing. How else can I help?");
+  });
+});

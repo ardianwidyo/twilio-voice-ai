@@ -1,0 +1,77 @@
+import "dotenv/config";
+import { z } from "zod";
+
+const bool = z
+  .enum(["true", "false", "1", "0"])
+  .transform((v) => v === "true" || v === "1");
+
+const EnvSchema = z.object({
+  PORT: z.coerce.number().int().positive().default(8080),
+  HOST: z.string().default("0.0.0.0"),
+  LOG_LEVEL: z.string().default("info"),
+
+  /** Public HTTPS base URL Twilio can reach, e.g. https://abc.ngrok.app (no trailing slash). */
+  PUBLIC_BASE_URL: z.string().url().optional(),
+
+  TWILIO_ACCOUNT_SID: z.string().optional(),
+  TWILIO_AUTH_TOKEN: z.string().optional(),
+  /** E.164 number you bought in Twilio, e.g. +15551234567 */
+  TWILIO_PHONE_NUMBER: z.string().optional(),
+  /** Verify X-Twilio-Signature on webhooks. Turn off only for local experiments. */
+  TWILIO_VALIDATE_SIGNATURE: bool.default(true),
+
+  /** Bearer token protecting POST /calls/outbound (judges' outbound-call trigger). */
+  OUTBOUND_CALL_TOKEN: z.string().optional(),
+  /** Optional E.164 number to transfer to when the agent hands off to a human. */
+  HUMAN_FALLBACK_NUMBER: z.string().optional(),
+
+  LLM_PROVIDER: z.enum(["anthropic", "gemini", "deepseek", "openai", "mock"]).default("anthropic"),
+  LLM_MODEL: z.string().optional(),
+  LLM_MAX_TOKENS: z.coerce.number().int().positive().default(400),
+  LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.6),
+
+  ANTHROPIC_API_KEY: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  DEEPSEEK_API_KEY: z.string().optional(),
+  DEEPSEEK_BASE_URL: z.string().url().default("https://api.deepseek.com"),
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_BASE_URL: z.string().url().optional(),
+
+  /** ConversationRelay voice settings (see Twilio docs for valid combinations). */
+  CR_LANGUAGE: z.string().default("en-US"),
+  CR_TTS_PROVIDER: z.string().default("ElevenLabs"),
+  CR_VOICE: z.string().optional(),
+  CR_TRANSCRIPTION_PROVIDER: z.string().default("Deepgram"),
+  CR_SPEECH_MODEL: z.string().optional(),
+  CR_INTERRUPTIBLE: z.string().default("any"),
+  CR_DTMF_DETECTION: bool.default(true),
+
+  /** Persona key from src/agent/personas.ts */
+  AGENT_PERSONA: z.string().default("default"),
+});
+
+export type AppConfig = z.infer<typeof EnvSchema>;
+
+export const DEFAULT_MODELS: Record<AppConfig["LLM_PROVIDER"], string> = {
+  // Fast models keep time-to-first-token low, which matters most on a phone call.
+  anthropic: "claude-haiku-5-5",
+  gemini: "gemini-3.5-flash-lite",
+  deepseek: "deepseek-flash",
+  openai: "gpt-5-mini",
+  mock: "mock",
+};
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  // Treat empty strings in .env as "unset".
+  const cleaned = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v !== ""));
+  const parsed = EnvSchema.safeParse(cleaned);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`).join("\n");
+    throw new Error(`Invalid environment configuration:\n${issues}`);
+  }
+  return parsed.data;
+}
+
+export function modelFor(config: AppConfig): string {
+  return config.LLM_MODEL ?? DEFAULT_MODELS[config.LLM_PROVIDER];
+}
