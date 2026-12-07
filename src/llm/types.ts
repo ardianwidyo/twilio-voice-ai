@@ -8,6 +8,8 @@ export interface ToolCall {
   name: string;
   /** Parsed JSON arguments. */
   args: Record<string, unknown>;
+  /** Optional opaque provider token (e.g. Gemini 3+ thoughtSignature) echoed back on tool turns. */
+  thoughtSignature?: string;
 }
 
 export type ChatMessage =

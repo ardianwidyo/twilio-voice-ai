@@ -407,4 +407,15 @@ describe("DispatchLine CallSession flows (US1–US4)", () => {
     expect(s2.isEnded).toBe(false);
     expect(out2.spoken()).toContain("911");
   });
+
+  it("US4: speaks a brief closing line if the model calls end_call without text", async () => {
+    const provider = new ScriptedProvider([
+      [{ type: "tool_call", call: { id: "bye1", name: "end_call", args: { reason: "done" } } }],
+    ]);
+    const { session, out } = makeDispatchSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "bye", last: true });
+    expect(out.spoken()).toBe("Stay safe. Goodbye.");
+    expect(session.isEnded).toBe(true);
+  });
 });

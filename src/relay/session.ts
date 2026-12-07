@@ -312,6 +312,14 @@ export class CallSession {
       if (effect) break;
     }
 
+    // If the model invoked end_call / transfer_to_human without speaking first, speak a brief closing line.
+    if (effect && !spokenThisTurn.trim()) {
+      const closing =
+        effect.kind === "transfer" ? "Connecting you to a live dispatcher now." : "Stay safe. Goodbye.";
+      spokenThisTurn = closing;
+      this.opts.send({ type: "text", token: closing, last: false });
+    }
+
     // Flush TTS for this turn.
     this.opts.send({ type: "text", token: "", last: true });
     this.opts.logger.info({ callSid: this.callSid, agent: spokenThisTurn, ms: Date.now() - started }, "agent replied");

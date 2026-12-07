@@ -45,6 +45,7 @@ export class GeminiProvider implements LlmProvider {
               id: part.functionCall.id ?? `gemini_call_${n++}`,
               name: part.functionCall.name,
               args: part.functionCall.args ?? {},
+              ...(part.thoughtSignature ? { thoughtSignature: part.thoughtSignature } : {}),
             },
           };
         }
@@ -62,7 +63,12 @@ function toGeminiContents(messages: ChatMessage[]): Content[] {
     } else if (m.role === "assistant") {
       const parts: NonNullable<Content["parts"]> = [];
       if (m.content) parts.push({ text: m.content });
-      for (const c of m.toolCalls ?? []) parts.push({ functionCall: { id: c.id, name: c.name, args: c.args } });
+      for (const c of m.toolCalls ?? []) {
+        parts.push({
+          functionCall: { id: c.id, name: c.name, args: c.args },
+          ...(c.thoughtSignature ? { thoughtSignature: c.thoughtSignature } : {}),
+        });
+      }
       if (parts.length) out.push({ role: "model", parts });
     } else {
       const part = { functionResponse: { id: m.toolCallId, name: m.name, response: { result: m.content } } };
