@@ -4,8 +4,9 @@ import websocket from "@fastify/websocket";
 import twilio from "twilio";
 import { z } from "zod";
 import type { AppConfig } from "./config.js";
-import { getPersona } from "./agent/personas.js";
-import { defaultTools } from "./agent/tools.js";
+import { buildOutboundGreeting, getPersona } from "./agent/personas.js";
+import { defaultTools, dispatchTools } from "./agent/tools.js";
+import { DispatchStore, maskPhone } from "./dispatch/store.js";
 import type { LlmProvider } from "./llm/types.js";
 import { parseInbound } from "./relay/protocol.js";
 import { CallSession } from "./relay/session.js";
@@ -16,10 +17,18 @@ export interface BuildOptions {
   provider: LlmProvider;
   /** Inject a Twilio REST client in tests. */
   twilioClient?: Pick<twilio.Twilio, "calls">;
+  /** Inject a DispatchStore in tests. */
+  dispatchStore?: DispatchStore;
   logger?: boolean | object;
 }
 
-export async function buildServer({ config, provider, twilioClient, logger }: BuildOptions): Promise<FastifyInstance> {
+export async function buildServer({
+  config,
+  provider,
+  twilioClient,
+  dispatchStore,
+  logger,
+}: BuildOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: logger ?? {
       level: config.LOG_LEVEL,
@@ -32,7 +41,12 @@ export async function buildServer({ config, provider, twilioClient, logger }: Bu
   await app.register(websocket);
 
   const persona = getPersona(config.AGENT_PERSONA);
-  const tools = defaultTools({ humanFallback: Boolean(config.HUMAN_FALLBACK_NUMBER) });
+  const store = dispatchStore ?? new DispatchStore(config.DISPATCH_STORE_PATH);
+  const humanFallback = Boolean(config.HUMAN_FALLBACK_NUMBER);
+  const tools =
+    persona.key === "dispatchline"
+      ? dispatchTools({ store, humanFallback })
+      : defaultTools({ humanFallback });
   const activeSessions = new Set<CallSession>();
 
   /** Base URL Twilio used to reach us (needed for wss:// URL and signature checks). */
@@ -62,6 +76,23 @@ export async function buildServer({ config, provider, twilioClient, logger }: Bu
   // Twilio "A call comes in" webhook (and the URL used for outbound calls).
   app.post("/voice", async (req, reply) => {
     if (!verifyTwilio(req)) return reply.code(403).send("Invalid Twilio signature");
+    const query = (req.query ?? {}) as Record<string, string | undefined>;
+    const mode = query.mode === "outbound_callback" ? "outbound_callback" : undefined;
+    const ticketId = query.ticketId?.trim() || undefined;
+
+    if (mode === "outbound_callback") {
+      const ticket = ticketId ? store.getById(ticketId) : undefined;
+      const greeting = buildOutboundGreeting(ticket);
+      const customParameters: Record<string, string> = {
+        mode: "outbound_callback",
+        greeting,
+        ...(ticket?.ticketId ? { ticketId: ticket.ticketId } : ticketId ? { ticketId } : {}),
+      };
+      return reply
+        .type("text/xml")
+        .send(conversationRelayTwiml(config, persona, baseUrl(req), { greetingOverride: greeting, customParameters }));
+    }
+
     return reply.type("text/xml").send(conversationRelayTwiml(config, persona, baseUrl(req)));
   });
 
@@ -74,7 +105,11 @@ export async function buildServer({ config, provider, twilioClient, logger }: Bu
   });
 
   // Outbound trigger so judges can get a call on their own phone.
-  const OutboundBody = z.object({ to: z.string().regex(/^\+[1-9]\d{6,14}$/, "Use E.164 format, e.g. +14155550123") });
+  const OutboundBody = z.object({
+    to: z.string().regex(/^\+[1-9]\d{6,14}$/, "Use E.164 format, e.g. +14155550123"),
+    ticketId: z.string().regex(/^DL-\d{4}$/i, "Use DL-XXXX format, e.g. DL-1001").optional(),
+    mode: z.enum(["inbound_triage", "outbound_callback"]).optional(),
+  });
   app.post("/calls/outbound", async (req, reply) => {
     if (!config.OUTBOUND_CALL_TOKEN) return reply.code(404).send({ error: "Outbound calls are disabled" });
     if (req.headers.authorization !== `Bearer ${config.OUTBOUND_CALL_TOKEN}`) {
@@ -91,13 +126,29 @@ export async function buildServer({ config, provider, twilioClient, logger }: Bu
     if (!client || !config.TWILIO_PHONE_NUMBER) {
       return reply.code(500).send({ error: "Twilio credentials or TWILIO_PHONE_NUMBER missing" });
     }
+
+    const effectiveMode =
+      parsed.data.mode ?? (persona.key === "dispatchline" ? "outbound_callback" : undefined);
+    const matchedTicketId =
+      parsed.data.ticketId?.toUpperCase() ??
+      (effectiveMode === "outbound_callback" ? store.getActiveByCaller(parsed.data.to)?.ticketId : undefined);
+
+    const voiceUrl = new URL(`${baseUrl(req)}/voice`);
+    if (effectiveMode === "outbound_callback") {
+      voiceUrl.searchParams.set("mode", "outbound_callback");
+      if (matchedTicketId) voiceUrl.searchParams.set("ticketId", matchedTicketId);
+    }
+
     const call = await client.calls.create({
       to: parsed.data.to,
       from: config.TWILIO_PHONE_NUMBER,
-      url: `${baseUrl(req)}/voice`,
+      url: voiceUrl.toString(),
     });
-    req.log.info({ callSid: call.sid, to: parsed.data.to }, "outbound call created");
-    return { callSid: call.sid };
+    req.log.info(
+      { callSid: call.sid, to: maskPhone(parsed.data.to), ...(matchedTicketId ? { ticketId: matchedTicketId } : {}) },
+      "outbound call created",
+    );
+    return { callSid: call.sid, ...(matchedTicketId ? { ticketId: matchedTicketId } : {}) };
   });
 
   // ConversationRelay WebSocket.
@@ -106,6 +157,7 @@ export async function buildServer({ config, provider, twilioClient, logger }: Bu
       provider,
       persona,
       tools,
+      dtmfFlushMs: config.DTMF_FLUSH_MS,
       logger: req.log,
       send: (msg) => {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));

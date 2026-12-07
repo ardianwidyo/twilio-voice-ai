@@ -4,17 +4,27 @@ import type { Persona } from "./agent/personas.js";
 
 const { VoiceResponse } = twilio.twiml;
 
+export interface RelayTwimlOptions {
+  greetingOverride?: string;
+  customParameters?: Record<string, string>;
+}
+
 export function wsUrlFrom(publicBaseUrl: string): string {
   return publicBaseUrl.replace(/^http/, "ws").replace(/\/$/, "") + "/relay";
 }
 
 /** TwiML that connects the call to our WebSocket through ConversationRelay. */
-export function conversationRelayTwiml(config: AppConfig, persona: Persona, publicBaseUrl: string): string {
+export function conversationRelayTwiml(
+  config: AppConfig,
+  persona: Persona,
+  publicBaseUrl: string,
+  opts: RelayTwimlOptions = {},
+): string {
   const response = new VoiceResponse();
   const connect = response.connect({ action: `${publicBaseUrl.replace(/\/$/, "")}/voice/handoff` });
-  connect.conversationRelay({
+  const relay = connect.conversationRelay({
     url: wsUrlFrom(publicBaseUrl),
-    welcomeGreeting: persona.greeting,
+    welcomeGreeting: opts.greetingOverride ?? persona.greeting,
     language: config.CR_LANGUAGE,
     ttsProvider: config.CR_TTS_PROVIDER,
     transcriptionProvider: config.CR_TRANSCRIPTION_PROVIDER,
@@ -23,6 +33,11 @@ export function conversationRelayTwiml(config: AppConfig, persona: Persona, publ
     ...(config.CR_VOICE ? { voice: config.CR_VOICE } : {}),
     ...(config.CR_SPEECH_MODEL ? { speechModel: config.CR_SPEECH_MODEL } : {}),
   });
+  if (opts.customParameters) {
+    for (const [name, value] of Object.entries(opts.customParameters)) {
+      if (value) relay.parameter({ name, value });
+    }
+  }
   return response.toString();
 }
 

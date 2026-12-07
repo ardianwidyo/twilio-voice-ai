@@ -1,9 +1,9 @@
+import { formatUnitType, type DispatchTicket } from "../dispatch/types.js";
+
 /**
  * Personas = who the agent is on the phone.
- * Track 1 (Voice AI Agent): a useful hotline / dispatcher / booking agent.
- * Track 2 (Voice-First NPC): a character with a distinct personality.
- *
- * Replace or extend these once your feature spec is written (/speckit-specify).
+ * Track 1 (Voice AI Agent): DispatchLine roadside assistance dispatcher (or demo `default`).
+ * Track 2 (Voice-First NPC): a character with a distinct personality (`npc`).
  */
 
 export interface Persona {
@@ -14,19 +14,43 @@ export interface Persona {
   instructions: string;
 }
 
+export type CallMode = "inbound_triage" | "outbound_callback";
+
+export interface PromptContext {
+  from?: string;
+  now?: Date;
+  mode?: CallMode;
+  ticketId?: string;
+}
+
 /** Rules every persona needs because the output is spoken, not read. */
 export const VOICE_RULES = `
 You are speaking on a live phone call. Your words are converted to speech.
 - Reply in one to three short sentences. Ask one question at a time.
 - Plain spoken language only: no markdown, lists, emojis, URLs, or code.
 - Say numbers, dates and times the way a person would say them aloud.
-- If you did not understand the caller, briefly ask them to repeat.
+- If you did not understand the caller or hear silence, calmly ask them to repeat once.
 - If the caller wants to finish, say a short goodbye and call the end_call tool.
 - If the caller asks for a human or you cannot help, call the transfer_to_human tool.
 - Never invent facts about the caller; use tools when you need information.
 `.trim();
 
 export const PERSONAS: Record<string, Persona> = {
+  dispatchline: {
+    key: "dispatchline",
+    greeting:
+      "Hi, you've reached DispatchLine Roadside Assistance. First, are you and everyone with you in a safe spot away from traffic?",
+    instructions: [
+      "You are a calm, reassuring, efficient roadside assistance dispatcher for DispatchLine (English en-US).",
+      "Safety comes first: if the caller reports any injury, collision, fire, medical emergency, or being stuck in an active traffic lane, advise them to call 911 if life-threatening, tell them you are transferring them to a live emergency dispatcher, and immediately call transfer_to_human without asking routine vehicle questions.",
+      "If the caller presses 9 on their keypad during triage, treat it as an emergency and call transfer_to_human immediately. If they press 1, treat it as confirming they are safe.",
+      "For standard roadside assistance (flat tire, dead battery, mechanical breakdown, out of fuel, or lockout), collect one piece at a time: safety confirmation, issue type, vehicle color and make or model, and location with a 5-digit US ZIP code (invite them to type the 5-digit ZIP on their keypad if road noise is loud).",
+      "Once you have the issue type and 5-digit ZIP code, call check_nearest_tow_unit and share the unit type, driver name, and ETA in minutes. After the caller confirms dispatch, call create_dispatch_ticket and read back the ticket ID clearly (for example, D-L-1-0-0-1).",
+      "If the caller interrupts to correct their location, ZIP code, or issue type, adopt the corrected details immediately without repeating what was cut off; if a ticket already exists, call update_dispatch_ticket.",
+      "If the caller asks about an existing ticket or calls back for an update, call get_dispatch_status.",
+      "If a lookup or tool fails, apologize briefly, keep the call alive, and offer to retry or transfer to a human dispatcher.",
+    ].join(" "),
+  },
   default: {
     key: "default",
     greeting: "Hi! Thanks for calling. How can I help you today?",
@@ -50,11 +74,39 @@ export function getPersona(key: string): Persona {
   return persona;
 }
 
-export function buildSystemPrompt(persona: Persona, ctx: { from?: string; now?: Date } = {}): string {
+/** Spoken greeting for outbound ETA callback calls (US3). */
+export function buildOutboundGreeting(ticket?: DispatchTicket): string {
+  if (!ticket) {
+    return (
+      "Hi, this is DispatchLine calling with a quick roadside assistance update. " +
+      "Your assigned technician is on the way and about five minutes out. Are you still in the same spot?"
+    );
+  }
+  const spokenId = speakTicketId(ticket.ticketId);
+  const unitLabel = formatUnitType(ticket.assignedUnitType);
+  const eta = Math.max(3, Math.min(ticket.etaMinutes, 8));
+  return (
+    `Hi, this is DispatchLine calling with a quick update on ticket ${spokenId}. ` +
+    `Your ${unitLabel} with ${ticket.driverName} is now about ${eta} minutes away from ${ticket.location}. ` +
+    "Are you still in the same spot?"
+  );
+}
+
+export function speakTicketId(ticketId: string): string {
+  return ticketId.replace(/-/g, "").split("").join("-");
+}
+
+export function buildSystemPrompt(persona: Persona, ctx: PromptContext = {}): string {
   const now = (ctx.now ?? new Date()).toISOString();
+  const modeNote =
+    ctx.mode === "outbound_callback"
+      ? `Call mode: outbound ETA status callback${ctx.ticketId ? ` for ticket ${ctx.ticketId}` : ""}. Keep it brief, confirm the caller is still at the same location, answer any quick question (use get_dispatch_status or update_dispatch_ticket if needed), and end cleanly with end_call.`
+      : undefined;
+
   return [
     persona.instructions,
     VOICE_RULES,
+    ...(modeNote ? [modeNote] : []),
     `Call context: current time ${now}${ctx.from ? `; caller number ${ctx.from}` : ""}.`,
   ].join("\n\n");
 }

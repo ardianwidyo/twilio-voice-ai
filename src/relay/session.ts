@@ -1,5 +1,6 @@
 import type { AgentTool, ToolContext, ToolEffect } from "../agent/tools.js";
-import { buildSystemPrompt, type Persona } from "../agent/personas.js";
+import { buildSystemPrompt, type CallMode, type Persona } from "../agent/personas.js";
+import { maskPhone } from "../dispatch/store.js";
 import type { ChatMessage, LlmProvider, ToolCall } from "../llm/types.js";
 import type { InboundMessage, OutboundMessage, SetupMessage } from "./protocol.js";
 
@@ -19,6 +20,11 @@ export interface CallSessionOptions {
   maxToolRounds?: number;
   /** How long to wait for the goodbye to be spoken before ending the session. */
   speechDelayMs?: (spokenText: string) => number;
+  /**
+   * Debounce window (ms) for buffering multi-digit DTMF keypad entries (e.g. 5-digit US ZIP codes).
+   * Defaults to 0 (flush immediately on each press) to preserve synchronous unit tests.
+   */
+  dtmfFlushMs?: number;
 }
 
 export const FALLBACK_LINE = "Sorry, I'm having a little trouble right now. Could you say that again?";
@@ -36,15 +42,21 @@ export function estimateSpeechMs(text: string): number {
 export class CallSession {
   readonly history: ChatMessage[] = [];
   private setup: SetupMessage | null = null;
+  private mode: CallMode = "inbound_triage";
+  private callbackTicketId: string | undefined;
   private system = "";
   private current: { controller: AbortController; done: Promise<void> } | null = null;
   private ended = false;
+  private dtmfBuffer = "";
+  private dtmfTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly maxToolRounds: number;
   private readonly speechDelayMs: (t: string) => number;
+  private readonly dtmfFlushMs: number;
 
   constructor(private opts: CallSessionOptions) {
     this.maxToolRounds = opts.maxToolRounds ?? 4;
     this.speechDelayMs = opts.speechDelayMs ?? estimateSpeechMs;
+    this.dtmfFlushMs = opts.dtmfFlushMs ?? 0;
   }
 
   get callSid(): string | undefined {
@@ -55,16 +67,41 @@ export class CallSession {
     return this.ended;
   }
 
+  get callMode(): CallMode {
+    return this.mode;
+  }
+
+  get activeCallbackTicketId(): string | undefined {
+    return this.callbackTicketId;
+  }
+
   async handle(msg: InboundMessage): Promise<void> {
     if (this.ended) return;
     switch (msg.type) {
-      case "setup":
+      case "setup": {
         this.setup = msg;
+        const params = msg.customParameters ?? {};
+        this.mode = params.mode === "outbound_callback" ? "outbound_callback" : "inbound_triage";
+        this.callbackTicketId = params.ticketId || undefined;
+        const spokenGreeting = params.greeting || this.opts.persona.greeting;
         this.system =
-          buildSystemPrompt(this.opts.persona, { from: msg.from }) +
-          `\n\nYou already greeted the caller with: "${this.opts.persona.greeting}"`;
-        this.opts.logger.info({ callSid: msg.callSid, from: msg.from, direction: msg.direction }, "call setup");
+          buildSystemPrompt(this.opts.persona, {
+            from: msg.from,
+            mode: this.mode,
+            ticketId: this.callbackTicketId,
+          }) + `\n\nYou already greeted the caller with: "${spokenGreeting}"`;
+        this.opts.logger.info(
+          {
+            callSid: msg.callSid,
+            from: maskPhone(msg.from),
+            direction: msg.direction,
+            mode: this.mode,
+            ...(this.callbackTicketId ? { ticketId: this.callbackTicketId } : {}),
+          },
+          "call setup",
+        );
         return;
+      }
 
       case "prompt":
         if (!msg.last) return; // ignore partial transcripts
@@ -75,7 +112,7 @@ export class CallSession {
 
       case "dtmf":
         this.opts.logger.info({ callSid: this.callSid, digit: msg.digit }, "dtmf");
-        await this.startTurn(`[The caller pressed the phone key "${msg.digit}"]`);
+        await this.handleDtmf(msg.digit);
         return;
 
       case "interrupt":
@@ -93,10 +130,73 @@ export class CallSession {
     }
   }
 
-  /** Stop any in-flight generation (call on socket close too). */
+  /** Stop any in-flight generation and clear timers (call on socket close too). */
   async close(): Promise<void> {
+    this.clearDtmfBuffer();
     await this.cancelCurrent();
     this.ended = true;
+  }
+
+  private async handleDtmf(digit: string): Promise<void> {
+    if (this.dtmfFlushMs <= 0) {
+      await this.startTurn(`[The caller pressed the phone key "${digit}"]`);
+      return;
+    }
+
+    if (digit === "*") {
+      this.clearDtmfBuffer();
+      return;
+    }
+
+    if (digit === "#") {
+      if (this.dtmfBuffer.length > 0) {
+        await this.flushDtmfBuffer();
+      } else {
+        await this.startTurn(`[The caller pressed the phone key "#"]`);
+      }
+      return;
+    }
+
+    this.dtmfBuffer += digit;
+    if (this.dtmfTimer) {
+      clearTimeout(this.dtmfTimer);
+      this.dtmfTimer = null;
+    }
+
+    // Flush immediately when 5 digits (US ZIP code) are entered.
+    if (this.dtmfBuffer.length >= 5) {
+      await this.flushDtmfBuffer();
+      return;
+    }
+
+    this.dtmfTimer = setTimeout(() => {
+      this.dtmfTimer = null;
+      void this.flushDtmfBuffer();
+    }, this.dtmfFlushMs);
+  }
+
+  private async flushDtmfBuffer(): Promise<void> {
+    if (this.dtmfTimer) {
+      clearTimeout(this.dtmfTimer);
+      this.dtmfTimer = null;
+    }
+    const digits = this.dtmfBuffer;
+    this.dtmfBuffer = "";
+    if (!digits || this.ended) return;
+
+    const prompt =
+      digits.length === 1
+        ? `[The caller pressed the phone key "${digits}"]`
+        : `[The caller entered keypad digits "${digits}"]`;
+    await this.startTurn(prompt);
+  }
+
+  private clearDtmfBuffer(): void {
+    if (this.dtmfTimer) {
+      clearTimeout(this.dtmfTimer);
+      this.dtmfTimer = null;
+    }
+    this.dtmfBuffer = "";
   }
 
   /**

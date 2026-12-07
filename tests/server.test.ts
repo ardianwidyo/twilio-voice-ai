@@ -3,6 +3,7 @@ import WebSocket from "ws";
 import twilio from "twilio";
 import type { FastifyInstance } from "fastify";
 import { buildServer } from "../src/server.js";
+import { DispatchStore } from "../src/dispatch/store.js";
 import { MockProvider } from "../src/llm/mock.js";
 import { handoffTwiml } from "../src/twiml.js";
 import { testConfig } from "./helpers.js";
@@ -57,6 +58,57 @@ describe("HTTP routes", () => {
     expect(handoffTwiml(JSON.stringify({ reasonCode: "live-agent-handoff" }), "+15551230000")).toContain("<Dial>+15551230000</Dial>");
     expect(handoffTwiml(JSON.stringify({ reasonCode: "end-call" }), "+15551230000")).toContain("<Hangup/>");
     expect(handoffTwiml(undefined, undefined)).toContain("<Hangup/>");
+  });
+
+  it("emits outbound_callback greeting and <Parameter> tags on /voice and forwards ticketId from /calls/outbound", async () => {
+    const store = new DispatchStore();
+    store.createTicket({
+      callerPhone: "+14155551234",
+      serviceType: "flat_tire",
+      location: "I-95 Exit 42",
+      zipCode: "94107",
+      vehicleDescription: "blue Toyota Camry",
+      callerSafe: true,
+    });
+
+    const created: Array<{ to: string; from: string; url: string }> = [];
+    const fakeClient = {
+      calls: { create: async (opts: { to: string; from: string; url: string }) => (created.push(opts), { sid: "CA_CB" }) },
+    };
+    const config = testConfig({
+      AGENT_PERSONA: "dispatchline",
+      OUTBOUND_CALL_TOKEN: "t0ken",
+      TWILIO_PHONE_NUMBER: "+15550009999",
+    });
+    app = await buildServer({
+      config,
+      provider: new MockProvider(),
+      dispatchStore: store,
+      twilioClient: fakeClient as never,
+      logger: false,
+    });
+
+    const outRes = await app.inject({
+      method: "POST",
+      url: "/calls/outbound",
+      payload: { to: "+14155551234" },
+      headers: { authorization: "Bearer t0ken" },
+    });
+    expect(outRes.statusCode).toBe(200);
+    expect(outRes.json()).toEqual({ callSid: "CA_CB", ticketId: "DL-1001" });
+    expect(created[0]?.url).toBe("https://example.ngrok.app/voice?mode=outbound_callback&ticketId=DL-1001");
+
+    const voiceRes = await app.inject({
+      method: "POST",
+      url: "/voice?mode=outbound_callback&ticketId=DL-1001",
+      payload: "CallSid=CA_CB",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    });
+    expect(voiceRes.statusCode).toBe(200);
+    expect(voiceRes.body).toContain("D-L-1-0-0-1");
+    expect(voiceRes.body).toContain('name="mode" value="outbound_callback"');
+    expect(voiceRes.body).toContain('name="ticketId" value="DL-1001"');
+    expect(voiceRes.body).toContain('name="greeting"');
   });
 });
 

@@ -1,3 +1,13 @@
+import { findNearestUnit } from "../dispatch/fleet.js";
+import type { DispatchStore } from "../dispatch/store.js";
+import {
+  formatServiceType,
+  formatUnitType,
+  isServiceType,
+  isValidZipCode,
+  SERVICE_TYPES,
+  type ServiceType,
+} from "../dispatch/types.js";
 import type { ToolDefinition } from "../llm/types.js";
 
 /**
@@ -36,20 +46,31 @@ const endCall: AgentTool = {
   run: (args) => ({ output: "Call will end after your last sentence.", effect: { kind: "end", reason: str(args.reason) } }),
 };
 
-const transferToHuman: AgentTool = {
-  definition: {
-    name: "transfer_to_human",
-    description: "Transfer the caller to a human. Tell the caller you are transferring them before calling this.",
-    parameters: {
-      type: "object",
-      properties: { reason: { type: "string", description: "Why the caller needs a human." } },
-      required: ["reason"],
+function makeTransferToHuman(humanFallback: boolean): AgentTool {
+  return {
+    definition: {
+      name: "transfer_to_human",
+      description:
+        "Transfer the caller to a live human dispatcher. Tell the caller you are transferring them before calling this.",
+      parameters: {
+        type: "object",
+        properties: { reason: { type: "string", description: "Why the caller needs a human." } },
+        required: ["reason"],
+      },
     },
-  },
-  run: (args) => ({ output: "Transfer started.", effect: { kind: "transfer", reason: str(args.reason) } }),
-};
+    run: (args) => {
+      if (!humanFallback) {
+        return {
+          output:
+            "Live human agents are currently unavailable on this line. Apologize clearly, and if this is a medical or safety emergency, advise the caller to hang up and dial 911 immediately.",
+        };
+      }
+      return { output: "Transfer started.", effect: { kind: "transfer", reason: str(args.reason) } };
+    },
+  };
+}
 
-/** Example data tool — replace with your real integrations (booking API, database, etc.). */
+/** Example data tool — kept for the `default` and `npc` demo personas. */
 const getCurrentTime: AgentTool = {
   definition: {
     name: "get_current_time",
@@ -72,7 +93,207 @@ const getCurrentTime: AgentTool = {
 };
 
 export function defaultTools(opts: { humanFallback: boolean }): AgentTool[] {
-  return [endCall, getCurrentTime, ...(opts.humanFallback ? [transferToHuman] : [])];
+  return [endCall, getCurrentTime, ...(opts.humanFallback ? [makeTransferToHuman(true)] : [])];
+}
+
+/** DispatchLine roadside assistance tools (US1–US4). */
+export function dispatchTools(opts: { store: DispatchStore; humanFallback: boolean }): AgentTool[] {
+  const { store, humanFallback } = opts;
+
+  const checkNearestTowUnit: AgentTool = {
+    definition: {
+      name: "check_nearest_tow_unit",
+      description:
+        "Check availability and estimated arrival time (ETA) of the nearest roadside service van or flatbed tow truck for a 5-digit US ZIP code and service type.",
+      parameters: {
+        type: "object",
+        properties: {
+          zipCode: { type: "string", description: "5-digit US ZIP code, e.g. 94107." },
+          serviceType: {
+            type: "string",
+            enum: [...SERVICE_TYPES],
+            description: "Type of roadside issue.",
+          },
+        },
+        required: ["zipCode", "serviceType"],
+      },
+    },
+    run: (args) => {
+      const zipCode = str(args.zipCode) ?? "";
+      const serviceType = str(args.serviceType) ?? "";
+      if (!isValidZipCode(zipCode)) {
+        return {
+          output: `Invalid ZIP code "${zipCode}". Ask the caller to speak or enter a 5-digit US ZIP code on their keypad.`,
+        };
+      }
+      if (!isServiceType(serviceType)) {
+        return {
+          output: `Unsupported service type "${serviceType}". Supported types: ${SERVICE_TYPES.join(", ")}.`,
+        };
+      }
+      const match = findNearestUnit(zipCode, serviceType);
+      const unitLabel = formatUnitType(match.unitType);
+      if (match.highDemand) {
+        return {
+          output: `High demand in ZIP ${zipCode}: no immediate ${unitLabel} is free right now. Estimated priority queue wait is about ${match.etaMinutes} minutes. Ask if they want to create a priority ticket or transfer to a human coordinator.`,
+        };
+      }
+      return {
+        output: `Nearest match in ZIP ${zipCode}: ${unitLabel} ${match.unitId} with driver ${match.driverName}, ETA about ${match.etaMinutes} minutes for ${formatServiceType(serviceType)}.`,
+      };
+    },
+  };
+
+  const createDispatchTicket: AgentTool = {
+    definition: {
+      name: "create_dispatch_ticket",
+      description:
+        "Create and confirm a roadside dispatch ticket after caller safety, issue type, location, 5-digit ZIP code, and vehicle description are collected.",
+      parameters: {
+        type: "object",
+        properties: {
+          serviceType: { type: "string", enum: [...SERVICE_TYPES], description: "Type of roadside issue." },
+          location: { type: "string", description: "Highway, exit, street, or landmark." },
+          zipCode: { type: "string", description: "5-digit US ZIP code." },
+          vehicleDescription: { type: "string", description: "Color and make/model, e.g. blue Toyota Camry." },
+          callerSafe: { type: "boolean", description: "True if caller confirmed they are safe and out of traffic." },
+          allowDuplicate: {
+            type: "boolean",
+            description: "Set true only if caller explicitly wants a second active ticket.",
+          },
+        },
+        required: ["serviceType", "location", "zipCode", "vehicleDescription", "callerSafe"],
+      },
+    },
+    run: (args, ctx) => {
+      const serviceType = str(args.serviceType) ?? "";
+      const location = str(args.location) ?? "";
+      const zipCode = str(args.zipCode) ?? "";
+      const vehicleDescription = str(args.vehicleDescription) ?? "";
+      const callerSafe = args.callerSafe === true;
+      const allowDuplicate = args.allowDuplicate === true;
+
+      if (!callerSafe) {
+        return {
+          output:
+            "Caller safety is not confirmed yet. Confirm everyone is safe away from traffic first, or call transfer_to_human if they are in danger.",
+        };
+      }
+      if (!isValidZipCode(zipCode)) {
+        return { output: `Invalid ZIP code "${zipCode}". Ask the caller for a 5-digit US ZIP code.` };
+      }
+      if (!isServiceType(serviceType)) {
+        return { output: `Unsupported service type "${serviceType}".` };
+      }
+      if (!location || !vehicleDescription) {
+        return { output: "Missing location or vehicle description. Ask the caller for the missing detail." };
+      }
+
+      const result = store.createTicket({
+        callerPhone: ctx.from,
+        serviceType,
+        location,
+        zipCode,
+        vehicleDescription,
+        callerSafe,
+        allowDuplicate,
+      });
+
+      if (!result.ok) {
+        const t = result.existingTicket;
+        return {
+          output: `An active ticket ${t.ticketId} already exists for this phone number (${formatServiceType(t.serviceType)} at ${t.location}, ETA ${t.etaMinutes} minutes with ${t.driverName}). Ask if they want an update on ${t.ticketId} or need a separate request.`,
+        };
+      }
+
+      const t = result.ticket;
+      const unitLabel = formatUnitType(t.assignedUnitType);
+      const demandNote = result.highDemand ? " (priority queue due to high demand)" : "";
+      return {
+        output: `Ticket ${t.ticketId} created${demandNote}. Assigned ${unitLabel} ${t.assignedUnitId} with ${t.driverName} to ${t.location} (ZIP ${t.zipCode}) for ${t.vehicleDescription}. Estimated arrival: ${t.etaMinutes} minutes.`,
+      };
+    },
+  };
+
+  const getDispatchStatus: AgentTool = {
+    definition: {
+      name: "get_dispatch_status",
+      description:
+        "Look up an existing roadside dispatch ticket by ticket ID (e.g. DL-1001) or by the caller's phone number if ticket ID is omitted.",
+      parameters: {
+        type: "object",
+        properties: {
+          ticketId: { type: "string", description: "Optional ticket ID in DL-XXXX format." },
+        },
+      },
+    },
+    run: (args, ctx) => {
+      const ticketId = str(args.ticketId);
+      const ticket = ticketId ? store.getById(ticketId) : store.getActiveByCaller(ctx.from);
+      if (!ticket) {
+        return {
+          output: ticketId
+            ? `No dispatch ticket found for "${ticketId}". Offer to check by their phone number or open a new roadside dispatch request.`
+            : "No active dispatch ticket found for this phone number. Ask if they have a ticket ID or would like to open a new roadside request.",
+        };
+      }
+      const unitLabel = formatUnitType(ticket.assignedUnitType);
+      return {
+        output: `Ticket ${ticket.ticketId} is currently ${ticket.status.replace("_", " ")}. ${unitLabel} ${ticket.assignedUnitId} with ${ticket.driverName} is heading to ${ticket.location} (ZIP ${ticket.zipCode}), ETA about ${ticket.etaMinutes} minutes.`,
+      };
+    },
+  };
+
+  const updateDispatchTicket: AgentTool = {
+    definition: {
+      name: "update_dispatch_ticket",
+      description:
+        "Update the location, 5-digit ZIP code, or service type on an existing active dispatch ticket and recalculate unit/ETA if needed.",
+      parameters: {
+        type: "object",
+        properties: {
+          ticketId: { type: "string", description: "Existing ticket ID in DL-XXXX format." },
+          location: { type: "string", description: "Corrected highway, exit, street, or landmark." },
+          zipCode: { type: "string", description: "Corrected 5-digit US ZIP code." },
+          serviceType: { type: "string", enum: [...SERVICE_TYPES], description: "Updated roadside issue type." },
+        },
+        required: ["ticketId"],
+      },
+    },
+    run: (args) => {
+      const ticketId = str(args.ticketId) ?? "";
+      const location = str(args.location);
+      const zipCode = str(args.zipCode);
+      const rawService = str(args.serviceType);
+
+      if (zipCode && !isValidZipCode(zipCode)) {
+        return { output: `Invalid ZIP code "${zipCode}". Ask the caller for a 5-digit US ZIP code.` };
+      }
+      let serviceType: ServiceType | undefined;
+      if (rawService) {
+        if (!isServiceType(rawService)) return { output: `Unsupported service type "${rawService}".` };
+        serviceType = rawService;
+      }
+
+      const updated = store.updateTicket(ticketId, { location, zipCode, serviceType });
+      if (!updated) {
+        return { output: `Ticket "${ticketId}" was not found.` };
+      }
+      const unitLabel = formatUnitType(updated.assignedUnitType);
+      return {
+        output: `Updated ticket ${updated.ticketId}: ${formatServiceType(updated.serviceType)} at ${updated.location} (ZIP ${updated.zipCode}). Assigned ${unitLabel} ${updated.assignedUnitId} with ${updated.driverName}, updated ETA ${updated.etaMinutes} minutes.`,
+      };
+    },
+  };
+
+  return [
+    endCall,
+    makeTransferToHuman(humanFallback),
+    checkNearestTowUnit,
+    createDispatchTicket,
+    getDispatchStatus,
+    updateDispatchTicket,
+  ];
 }
 
 function str(v: unknown): string | undefined {

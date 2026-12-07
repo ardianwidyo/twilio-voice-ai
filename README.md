@@ -1,22 +1,21 @@
-# Twilio Voice AI Agent
+# DispatchLine — AI Roadside Assistance Dispatcher
 
-A real-time voice AI agent that answers (and places) phone calls, built on
-**Twilio ConversationRelay** with a pluggable LLM backend: **Claude**, **Gemini**, **DeepSeek**
-or any OpenAI-compatible model.
+A real-time **Track 1** voice AI roadside assistance hotline built on **Twilio ConversationRelay**
+with **Gemini** (`gemini-3.5-flash-lite`) — and pluggable support for Claude, DeepSeek, or any
+OpenAI-compatible model.
 
 Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com).
 
-> 📞 **Call the agent:** `+X XXX XXX XXXX` *(fill in before submitting)*
+> 📞 **Call DispatchLine:** `+X XXX XXX XXXX` *(fill in before submitting)*
 
 ## Features
 
-- Streams LLM tokens straight to Twilio text-to-speech for low latency (time-to-first-token is logged).
-- Handles barge-in: the reply stops instantly, and the agent remembers only what the caller actually heard.
-- Keypad (DTMF) input, tool calling, graceful goodbye (`end_call`) and optional human handoff (`transfer_to_human` → `<Dial>`).
-- Same conversation code for every LLM provider: switch with one env var.
-- Personas for both tracks: a hotline assistant (`default`) and an in-character NPC (`npc`).
-- Outbound-call trigger so anyone with the token can have the agent call their phone.
-- Twilio webhook signature validation, typed config, offline test suite.
+- **Safety-first roadside triage (`en-US`)**: verifies caller safety first, handles flat tire, dead battery, mechanical breakdown, out of fuel, and lockout requests, and dispatches the nearest matching unit (`DL-XXXX` ticket ID + ETA).
+- **Low-latency streaming**: streams LLM tokens straight to Twilio TTS (`time to first token` logged) with sub-10ms local fleet/ticket lookups.
+- **Natural barge-in & 5-digit DTMF ZIP entry**: interrupts stop immediately without repeating cut-off text; callers can type 5-digit US ZIP codes or single-digit confirmations on their phone keypad.
+- **Inbound status lookup & outbound ETA callbacks**: returning callers can check ticket status by ID or phone number, and judges/operators can trigger outbound ETA update calls (`POST /calls/outbound` with optional `ticketId`).
+- **Emergency human escalation**: reports of injuries, collisions, or unsafe traffic immediately advise 911 and hand off via `transfer_to_human` → `<Dial>`.
+- **Provider-neutral & secure by default**: switch LLM with one env var, `X-Twilio-Signature` validation, bearer-protected outbound endpoint, masked phone numbers in logs, and an offline Vitest test suite.
 
 ## Architecture
 
@@ -54,8 +53,9 @@ sequenceDiagram
 | `src/relay/protocol.ts` | ConversationRelay message types |
 | `src/llm/*` | Provider-neutral interface + Anthropic, Gemini, OpenAI-compatible (DeepSeek/OpenAI) and mock adapters |
 | `src/agent/personas.ts` | Who the agent is + voice rules |
-| `src/agent/tools.ts` | Tools the agent can call |
-| `src/twiml.ts` | TwiML builders |
+| `src/agent/tools.ts` | Tools the agent can call (including DispatchLine triage, ticket, and status tools) |
+| `src/dispatch/*` | Local fleet matcher, `DispatchStore` (`DL-XXXX` tickets), and `maskPhone()` helper |
+| `src/twiml.ts` | TwiML builders (including outbound callback greetings and `<Parameter>` tags) |
 
 ## Quick start (offline, no keys)
 
@@ -84,8 +84,8 @@ Outbound call to any phone:
 ```bash
 curl -X POST "$PUBLIC_BASE_URL/calls/outbound" \
   -H "Authorization: Bearer $OUTBOUND_CALL_TOKEN" -H "Content-Type: application/json" \
-  -d '{"to":"+14155550123"}'
-# or: npm run call:outbound -- +14155550123
+  -d '{"to":"+14155550123","ticketId":"DL-1001"}'
+# or: npm run call:outbound -- +14155550123 DL-1001
 ```
 
 ## Choosing the LLM

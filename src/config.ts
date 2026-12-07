@@ -48,6 +48,11 @@ const EnvSchema = z.object({
 
   /** Persona key from src/agent/personas.ts */
   AGENT_PERSONA: z.string().default("default"),
+
+  /** Optional file path to persist DispatchLine tickets as JSON across restarts. */
+  DISPATCH_STORE_PATH: z.string().optional(),
+  /** Debounce window (ms) for buffering multi-digit DTMF entries (e.g. 5-digit ZIP codes). */
+  DTMF_FLUSH_MS: z.coerce.number().int().min(0).default(1200),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema>;

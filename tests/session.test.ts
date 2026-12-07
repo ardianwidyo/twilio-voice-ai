@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PERSONAS } from "../src/agent/personas.js";
-import { defaultTools } from "../src/agent/tools.js";
+import { defaultTools, dispatchTools } from "../src/agent/tools.js";
+import { DispatchStore } from "../src/dispatch/store.js";
 import { MockProvider } from "../src/llm/mock.js";
 import { CallSession, FALLBACK_LINE, sanitizeForSpeech } from "../src/relay/session.js";
 import type { LlmProvider } from "../src/llm/types.js";
@@ -155,5 +156,255 @@ describe("CallSession", () => {
 
   it("strips markdown characters before TTS", () => {
     expect(sanitizeForSpeech("**Great** #1 `code`")).toBe("Great 1 code");
+  });
+});
+
+describe("DispatchLine CallSession flows (US1–US4)", () => {
+  function makeDispatchSession(
+    provider: LlmProvider,
+    opts: { store?: DispatchStore; humanFallback?: boolean; dtmfFlushMs?: number } = {},
+  ) {
+    const store = opts.store ?? new DispatchStore();
+    const out = collector();
+    const session = new CallSession({
+      provider,
+      persona: PERSONAS.dispatchline!,
+      tools: dispatchTools({ store, humanFallback: opts.humanFallback ?? true }),
+      send: out.send,
+      logger: silentLogger,
+      speechDelayMs: () => 0,
+      dtmfFlushMs: opts.dtmfFlushMs ?? 0,
+    });
+    return { session, out, store };
+  }
+
+  it("US1: completes roadside triage, checks nearest unit, creates ticket, and ends cleanly", async () => {
+    const provider = new ScriptedProvider([
+      [
+        {
+          type: "tool_call",
+          call: { id: "c1", name: "check_nearest_tow_unit", args: { zipCode: "94107", serviceType: "flat_tire" } },
+        },
+      ],
+      [{ type: "text", text: "Unit 14 with Marcus can be there in 20 minutes. Should I dispatch them?" }],
+      [
+        {
+          type: "tool_call",
+          call: {
+            id: "c2",
+            name: "create_dispatch_ticket",
+            args: {
+              serviceType: "flat_tire",
+              location: "I-95 Exit 42",
+              zipCode: "94107",
+              vehicleDescription: "blue Toyota Camry",
+              callerSafe: true,
+            },
+          },
+        },
+      ],
+      [
+        { type: "text", text: "Done, your ticket is D-L-1-0-0-1. Stay safe, goodbye." },
+        { type: "tool_call", call: { id: "c3", name: "end_call", args: { reason: "dispatched" } } },
+      ],
+    ]);
+
+    const { session, out, store } = makeDispatchSession(provider);
+    await session.handle(setup);
+    await session.handle({
+      type: "prompt",
+      voicePrompt: "I'm safe on the shoulder with a flat tire on my blue Toyota Camry near I-95 Exit 42, ZIP 94107.",
+      last: true,
+    });
+    expect(out.spoken()).toContain("Unit 14");
+
+    await session.handle({ type: "prompt", voicePrompt: "Yes, send them please.", last: true });
+    expect(session.isEnded).toBe(true);
+    const ticket = store.getById("DL-1001");
+    expect(ticket?.location).toBe("I-95 Exit 42");
+    expect(ticket?.driverName).toBe("Marcus");
+  });
+
+  it("US1: warns about duplicate active ticket and reports high-demand ZIPs", async () => {
+    const store = new DispatchStore();
+    store.createTicket({
+      callerPhone: setup.from,
+      serviceType: "flat_tire",
+      location: "I-95 Exit 42",
+      zipCode: "94107",
+      vehicleDescription: "blue Toyota Camry",
+      callerSafe: true,
+    });
+
+    const provider = new ScriptedProvider([
+      [
+        {
+          type: "tool_call",
+          call: { id: "c1", name: "check_nearest_tow_unit", args: { zipCode: "99901", serviceType: "dead_battery" } },
+        },
+      ],
+      [{ type: "text", text: "High demand right now." }],
+      [
+        {
+          type: "tool_call",
+          call: {
+            id: "c2",
+            name: "create_dispatch_ticket",
+            args: {
+              serviceType: "dead_battery",
+              location: "Oak Ave",
+              zipCode: "94107",
+              vehicleDescription: "red Civic",
+              callerSafe: true,
+            },
+          },
+        },
+      ],
+      [{ type: "text", text: "You already have ticket DL-1001 open." }],
+    ]);
+
+    const { session } = makeDispatchSession(provider, { store });
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "check 99901", last: true });
+    const highDemandTool = session.history.find((m) => m.role === "tool" && m.name === "check_nearest_tow_unit");
+    expect(highDemandTool?.role === "tool" && highDemandTool.content).toContain("High demand");
+
+    await session.handle({ type: "prompt", voicePrompt: "create another", last: true });
+    const dupTool = session.history.find((m) => m.role === "tool" && m.name === "create_dispatch_ticket");
+    expect(dupTool?.role === "tool" && dupTool.content).toContain("DL-1001 already exists");
+  });
+
+  it("US2: buffers 5-digit DTMF ZIP codes, clears on *, flushes on #, and handles single-digit timeout", async () => {
+    const provider = new ScriptedProvider([
+      [{ type: "text", text: "Got ZIP 94107." }],
+      [{ type: "text", text: "Got 123." }],
+      [{ type: "text", text: "Confirmed safe." }],
+    ]);
+    const { session } = makeDispatchSession(provider, { dtmfFlushMs: 30 });
+    await session.handle(setup);
+
+    // Type 94* then re-type 94107 (5 digits -> immediate flush)
+    await session.handle({ type: "dtmf", digit: "9" });
+    await session.handle({ type: "dtmf", digit: "4" });
+    await session.handle({ type: "dtmf", digit: "*" });
+    for (const d of ["9", "4", "1", "0", "7"]) {
+      await session.handle({ type: "dtmf", digit: d });
+    }
+    expect(provider.requests[0]?.messages.at(-1)).toEqual({
+      role: "user",
+      content: '[The caller entered keypad digits "94107"]',
+    });
+
+    // Type 123# -> immediate flush on #
+    await session.handle({ type: "dtmf", digit: "1" });
+    await session.handle({ type: "dtmf", digit: "2" });
+    await session.handle({ type: "dtmf", digit: "3" });
+    await session.handle({ type: "dtmf", digit: "#" });
+    expect(provider.requests[1]?.messages.at(-1)).toEqual({
+      role: "user",
+      content: '[The caller entered keypad digits "123"]',
+    });
+
+    // Single digit "1" flushes after dtmfFlushMs
+    await session.handle({ type: "dtmf", digit: "1" });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(provider.requests[2]?.messages.at(-1)).toEqual({
+      role: "user",
+      content: '[The caller pressed the phone key "1"]',
+    });
+  });
+
+  it("US2: updates an existing ticket after barge-in location correction", async () => {
+    const store = new DispatchStore();
+    store.createTicket({
+      callerPhone: setup.from,
+      serviceType: "flat_tire",
+      location: "I-95 Exit 24",
+      zipCode: "94107",
+      vehicleDescription: "blue Toyota Camry",
+      callerSafe: true,
+    });
+
+    const provider = new ScriptedProvider([
+      [
+        {
+          type: "tool_call",
+          call: { id: "u1", name: "update_dispatch_ticket", args: { ticketId: "DL-1001", location: "I-95 Exit 42" } },
+        },
+      ],
+      [{ type: "text", text: "Updated to Exit 42." }],
+    ]);
+
+    const { session, out } = makeDispatchSession(provider, { store });
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "Wait, it's actually Exit 42!", last: true });
+    expect(out.spoken()).toBe("Updated to Exit 42.");
+    expect(store.getById("DL-1001")?.location).toBe("I-95 Exit 42");
+  });
+
+  it("US3: looks up ticket status by ID, by caller phone, and handles outbound_callback context", async () => {
+    const store = new DispatchStore();
+    store.createTicket({
+      callerPhone: setup.from,
+      serviceType: "flat_tire",
+      location: "I-95 Exit 42",
+      zipCode: "94107",
+      vehicleDescription: "blue Toyota Camry",
+      callerSafe: true,
+    });
+
+    const provider = new ScriptedProvider([
+      [{ type: "tool_call", call: { id: "s1", name: "get_dispatch_status", args: {} } }],
+      [{ type: "text", text: "Marcus is on the way." }],
+      [{ type: "tool_call", call: { id: "s2", name: "get_dispatch_status", args: { ticketId: "DL-9999" } } }],
+      [{ type: "text", text: "I could not find that ticket." }],
+    ]);
+
+    const { session } = makeDispatchSession(provider, { store });
+    await session.handle({
+      ...setup,
+      customParameters: {
+        mode: "outbound_callback",
+        ticketId: "DL-1001",
+        greeting: "Hi, quick update on ticket D-L-1-0-0-1.",
+      },
+    });
+    expect(session.callMode).toBe("outbound_callback");
+    expect(session.activeCallbackTicketId).toBe("DL-1001");
+
+    await session.handle({ type: "prompt", voicePrompt: "Where is my driver?", last: true });
+    expect(provider.requests[0]?.system).toContain("outbound ETA status callback for ticket DL-1001");
+    const foundTool = session.history.find((m) => m.role === "tool" && m.toolCallId === "s1");
+    expect(foundTool?.role === "tool" && foundTool.content).toContain("DL-1001");
+
+    await session.handle({ type: "prompt", voicePrompt: "What about DL-9999?", last: true });
+    const missingTool = session.history.find((m) => m.role === "tool" && m.toolCallId === "s2");
+    expect(missingTool?.role === "tool" && missingTool.content).toContain("No dispatch ticket found");
+  });
+
+  it("US4: transfers immediately on injury emergency and gives 911 guidance when humanFallback is unset", async () => {
+    const emergencyProvider = new ScriptedProvider([
+      [
+        { type: "text", text: "Please call 911 if life-threatening. Connecting you to an emergency dispatcher now." },
+        { type: "tool_call", call: { id: "e1", name: "transfer_to_human", args: { reason: "caller injury" } } },
+      ],
+    ]);
+    const { session: s1, out: out1 } = makeDispatchSession(emergencyProvider, { humanFallback: true });
+    await s1.handle(setup);
+    await s1.handle({ type: "prompt", voicePrompt: "I was hit and my passenger is hurt!", last: true });
+    const end = out1.sent.at(-1) as { type: string; handoffData: string };
+    expect(end.type).toBe("end");
+    expect(JSON.parse(end.handoffData)).toEqual({ reasonCode: "live-agent-handoff", reason: "caller injury" });
+
+    // Without humanFallback: tool returns 911 guidance and does NOT drop the call
+    const noFallbackProvider = new ScriptedProvider([
+      [{ type: "tool_call", call: { id: "e2", name: "transfer_to_human", args: { reason: "caller injury" } } }],
+      [{ type: "text", text: "Live agents are unavailable right now. Please hang up and dial 911 immediately." }],
+    ]);
+    const { session: s2, out: out2 } = makeDispatchSession(noFallbackProvider, { humanFallback: false });
+    await s2.handle(setup);
+    await s2.handle({ type: "prompt", voicePrompt: "Transfer me to a person!", last: true });
+    expect(s2.isEnded).toBe(false);
+    expect(out2.spoken()).toContain("911");
   });
 });
