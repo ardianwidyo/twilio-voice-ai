@@ -108,7 +108,7 @@ eskalasi darurat) lolos; catat temuan di `specs/002-*/`.
 **Tujuan:** juri bisa menelepon DispatchLine kapan saja tanpa laptop menyala.
 
 Langkah:
-1. ✅ (otomatis) `GCP_PROJECT=<id> ./scripts/deploy-cloudrun.sh` — menyimpan secret di Secret Manager, deploy dengan `--min-instances 1 --max-instances 1 --timeout 3600`, set `PUBLIC_BASE_URL`, cek `/health`. `--max-instances 1` wajib karena tiket disimpan in-memory.
+1. ✅ (otomatis) `GCP_PROJECT=<id> ./scripts/deploy-cloudrun.sh` — menyimpan secret di Secret Manager, deploy dengan `--min-instances 0` (gratis, free tier; `MIN_INSTANCES=1` agar tanpa cold start tapi berbayar) `--max-instances 1 --timeout 3600`, set `PUBLIC_BASE_URL`, cek `/health`. `--max-instances 1` wajib karena tiket disimpan in-memory.
 2. ✅ (otomatis) `npm run twilio:webhook -- <URL Cloud Run>` mengarahkan webhook nomor Twilio. Peringatan konfigurasi berbahaya kini muncul di log saat startup.
 3. Uji panggilan masuk & keluar ke URL produksi; pantau log latensi.
 4. Pastikan saldo Twilio & kuota Gemini API cukup sampai pengumuman (19 Feb 2027).

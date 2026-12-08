@@ -128,8 +128,8 @@ npm run twilio:webhook -- https://<service-url>              # points your Twili
 The script stores `GEMINI_API_KEY`, `TWILIO_AUTH_TOKEN` and `OUTBOUND_CALL_TOKEN` in Secret Manager,
 deploys with Gemini + the DispatchLine persona, then sets `PUBLIC_BASE_URL` to the service URL.
 
-- `--min-instances 1` avoids cold starts during judging; `--timeout 3600` keeps long calls' WebSockets open.
-- `--max-instances 1` because tickets live in memory: a status lookup must reach the instance that created the ticket.
+- Free by default: `--min-instances 0` scales to zero and stays within the Cloud Run free tier at demo traffic (a billing account must still be linked). The first call after idle has a cold start of a few seconds, well within Twilio's 15 s webhook timeout. Use `MIN_INSTANCES=1` for no cold starts (billed while idle). `--timeout 3600` keeps long calls' WebSockets open.
+- `--max-instances 1` because tickets live in memory: a status lookup must reach the instance that created the ticket. With scale-to-zero, tickets reset after the service has been idle.
 - Default region `us-central1` keeps the server close to Twilio's US media edge (override with `REGION=`).
 - On startup the server logs warnings for settings that would quietly break calls (e.g. signature
   validation without `TWILIO_AUTH_TOKEN`, or no `HUMAN_FALLBACK_NUMBER` for emergency transfers).

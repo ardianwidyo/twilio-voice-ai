@@ -6,11 +6,17 @@
 # Reads secret values from .env (never printed). Optional overrides:
 #   REGION (default us-central1 — close to Twilio's US1 media region for low latency)
 #   SERVICE (default dispatchline)
+#   MIN_INSTANCES (default 0 — free tier, scales to zero; set 1 for no cold starts, billed while idle)
 set -euo pipefail
 
 : "${GCP_PROJECT:?Set GCP_PROJECT to your Google Cloud project id}"
 REGION="${REGION:-us-central1}"
 SERVICE="${SERVICE:-dispatchline}"
+MIN_INSTANCES="${MIN_INSTANCES:-0}"
+if ! [[ "$MIN_INSTANCES" =~ ^[01]$ ]]; then
+  echo "MIN_INSTANCES must be 0 or 1 (max instances is fixed at 1)" >&2
+  exit 1
+fi
 GCLOUD=(gcloud --project "$GCP_PROJECT" --quiet)
 
 if [[ -f .env ]]; then
@@ -64,10 +70,11 @@ for optional in LLM_MODEL HUMAN_FALLBACK_NUMBER CR_TTS_PROVIDER CR_VOICE CR_TRAN
 done
 
 # --max-instances 1: tickets live in memory, so every call must reach the same instance.
-# --min-instances 1: no cold start when a judge calls. --timeout 3600: long calls keep their WebSocket.
-echo "→ Building and deploying $SERVICE to $REGION"
+# --min-instances 0 (default): free tier; first call after idle has a short cold start, in-memory tickets reset.
+# --timeout 3600: long calls keep their WebSocket.
+echo "→ Building and deploying $SERVICE to $REGION (min instances: $MIN_INSTANCES)"
 "${GCLOUD[@]}" run deploy "$SERVICE" --source . --region "$REGION" \
-  --allow-unauthenticated --min-instances 1 --max-instances 1 --timeout 3600 \
+  --allow-unauthenticated --min-instances "$MIN_INSTANCES" --max-instances 1 --timeout 3600 \
   --set-env-vars "$ENV_VARS" \
   --set-secrets "GEMINI_API_KEY=gemini-api-key:latest,TWILIO_AUTH_TOKEN=twilio-auth-token:latest,OUTBOUND_CALL_TOKEN=outbound-call-token:latest"
 
