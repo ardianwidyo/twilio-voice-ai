@@ -101,14 +101,21 @@ curl -X POST "$PUBLIC_BASE_URL/calls/outbound" \
 
 ## Deploy (Google Cloud Run example)
 
+One command, with your `.env` filled in (`GEMINI_API_KEY`, Twilio credentials, `OUTBOUND_CALL_TOKEN`):
+
 ```bash
-gcloud run deploy voice-agent --source . --region asia-southeast2 \
-  --allow-unauthenticated --min-instances 1 --timeout 3600 \
-  --set-env-vars NODE_ENV=production,LLM_PROVIDER=anthropic,PUBLIC_BASE_URL=https://<service-url> \
-  --set-secrets TWILIO_AUTH_TOKEN=twilio-auth-token:latest,ANTHROPIC_API_KEY=anthropic-key:latest
+GCP_PROJECT=<your-project-id> ./scripts/deploy-cloudrun.sh   # builds, stores secrets, deploys, health-checks
+npm run twilio:webhook -- https://<service-url>              # points your Twilio number at it
 ```
 
-`--min-instances 1` avoids cold starts during judging; `--timeout 3600` keeps long calls' WebSockets open.
+The script stores `GEMINI_API_KEY`, `TWILIO_AUTH_TOKEN` and `OUTBOUND_CALL_TOKEN` in Secret Manager,
+deploys with Gemini + the DispatchLine persona, then sets `PUBLIC_BASE_URL` to the service URL.
+
+- `--min-instances 1` avoids cold starts during judging; `--timeout 3600` keeps long calls' WebSockets open.
+- `--max-instances 1` because tickets live in memory: a status lookup must reach the instance that created the ticket.
+- Default region `us-central1` keeps the server close to Twilio's US media edge (override with `REGION=`).
+- On startup the server logs warnings for settings that would quietly break calls (e.g. signature
+  validation without `TWILIO_AUTH_TOKEN`, or no `HUMAN_FALLBACK_NUMBER` for emergency transfers).
 
 ## Development
 

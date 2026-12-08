@@ -84,6 +84,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return parsed.data;
 }
 
+/**
+ * Settings that parse fine but would quietly break real calls (logged at startup).
+ * Example: signature validation on without an auth token rejects every Twilio webhook.
+ */
+export function configWarnings(config: AppConfig): string[] {
+  const warnings: string[] = [];
+  if (config.TWILIO_VALIDATE_SIGNATURE && !config.TWILIO_AUTH_TOKEN) {
+    warnings.push("TWILIO_VALIDATE_SIGNATURE=true but TWILIO_AUTH_TOKEN is empty: every Twilio webhook will be rejected.");
+  }
+  if (!config.PUBLIC_BASE_URL) {
+    warnings.push("PUBLIC_BASE_URL is not set: signature checks and the relay URL fall back to request headers.");
+  }
+  if (config.AGENT_PERSONA === "dispatchline" && !config.HUMAN_FALLBACK_NUMBER) {
+    warnings.push("HUMAN_FALLBACK_NUMBER is not set: emergencies get 911 advice but cannot be transferred to a person.");
+  }
+  return warnings;
+}
+
 export function modelFor(config: AppConfig): string {
   return config.LLM_MODEL ?? DEFAULT_MODELS[config.LLM_PROVIDER];
 }

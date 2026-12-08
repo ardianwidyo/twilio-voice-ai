@@ -18,7 +18,7 @@ sebelum kriteria selesai terpenuhi, kecuali fase yang ditandai *paralel*.
 | 2 | 6–20 Des *(paralel)* | Akun & nomor Twilio | Panggilan nyata pertama berhasil (Gemini + `en-US`) | ⏳ Menunggu |
 | 3 | 11 Des–3 Jan | Fitur inti | Persona DispatchLine + tools dispatch nyata + test | 🔄 Kode & test siap (tinggal uji panggilan nyata) |
 | 4 | 4–12 Jan | Kualitas percakapan | Latensi < 1 dtk, barge-in, DTMF, error fallback mulus | 🔄 Kode & test siap (tinggal 10 panggilan uji nyata) |
-| 5 | 13–17 Jan | Deploy | Cloud Run 24/7 siap ditelepon juri | ⏳ Menunggu |
+| 5 | 13–17 Jan | Deploy | Cloud Run 24/7 siap ditelepon juri | 🔄 Skrip siap (tinggal jalankan dengan akun GCP + Twilio) |
 | 6 | 18–24 Jan | Submission | Video < 3 mnt, README, form Devpost terkirim | ⏳ Menunggu |
 | – | 25 Jan | Cadangan | Tidak ada pekerjaan baru | – |
 
@@ -108,8 +108,8 @@ eskalasi darurat) lolos; catat temuan di `specs/002-*/`.
 **Tujuan:** juri bisa menelepon DispatchLine kapan saja tanpa laptop menyala.
 
 Langkah:
-1. Simpan secret (`GEMINI_API_KEY`, `TWILIO_AUTH_TOKEN`, `OUTBOUND_CALL_TOKEN`) di Secret Manager; deploy Cloud Run (perintah ada di README) dengan `--min-instances 1 --timeout 3600`.
-2. Ganti `PUBLIC_BASE_URL` dan webhook nomor Twilio ke URL Cloud Run.
+1. ✅ (otomatis) `GCP_PROJECT=<id> ./scripts/deploy-cloudrun.sh` — menyimpan secret di Secret Manager, deploy dengan `--min-instances 1 --max-instances 1 --timeout 3600`, set `PUBLIC_BASE_URL`, cek `/health`. `--max-instances 1` wajib karena tiket disimpan in-memory.
+2. ✅ (otomatis) `npm run twilio:webhook -- <URL Cloud Run>` mengarahkan webhook nomor Twilio. Peringatan konfigurasi berbahaya kini muncul di log saat startup.
 3. Uji panggilan masuk & keluar ke URL produksi; pantau log latensi.
 4. Pastikan saldo Twilio & kuota Gemini API cukup sampai pengumuman (19 Feb 2027).
 
