@@ -24,3 +24,18 @@ configuration docs and note which sounds calm and warm for a dispatcher:
 | TTS provider | Voice | Impression |
 |---|---|---|
 | | | |
+
+## Latency measurements
+
+**2026-12-08, laptop in Indonesia → Gemini API (free tier), `gemini-3.5-flash-lite`, no tools,
+one-sentence prompt.** Time to first text token, interleaved runs:
+
+| Setting | Runs (ms) | Median |
+|---|---|---|
+| default thinking | 3837, 1304, 5395, 3183, 11240, 2669 | ~3.8 s |
+| `thinkingLevel: MINIMAL` | 8755, 5623, 6073, 3596, 1059, 1613 | ~5.6 s |
+
+- Variance (0.4–12.7 s across all runs that day) dominates; lowering thinking did **not** help,
+  so the adapter keeps the default. The spikes look like server-side queueing on the free tier.
+- Spikes above `LLM_TIMEOUT_MS` (8 s) will make the agent speak the fallback line. Re-measure from
+  the real call path (`time to first token` log) before tuning the timeout.
