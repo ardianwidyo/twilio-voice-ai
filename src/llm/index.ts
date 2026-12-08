@@ -1,12 +1,23 @@
 import { modelFor, type AppConfig } from "../config.js";
 import { AnthropicProvider } from "./anthropic.js";
+import { FallbackProvider } from "./fallback.js";
 import { GeminiProvider } from "./gemini.js";
 import { MockProvider } from "./mock.js";
 import { OpenAICompatibleProvider } from "./openai-compatible.js";
 import type { LlmProvider } from "./types.js";
 
-export function createProvider(config: AppConfig): LlmProvider {
-  const model = modelFor(config);
+/** The configured provider, wrapped with rate-limit fallbacks when LLM_FALLBACK_MODELS is set. */
+export function createProvider(
+  config: AppConfig,
+  opts: { onFallback?: (from: string, to: string, err: unknown) => void } = {},
+): LlmProvider {
+  const primary = providerFor(config, modelFor(config));
+  if (config.LLM_PROVIDER === "mock" || config.LLM_FALLBACK_MODELS.length === 0) return primary;
+  const backups = config.LLM_FALLBACK_MODELS.map((model) => providerFor(config, model));
+  return new FallbackProvider([primary, ...backups], { onFallback: opts.onFallback });
+}
+
+function providerFor(config: AppConfig, model: string): LlmProvider {
   const { LLM_MAX_TOKENS: maxTokens, LLM_TEMPERATURE: temperature } = config;
 
   switch (config.LLM_PROVIDER) {

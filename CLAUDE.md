@@ -9,6 +9,7 @@ and `docs/ROADMAP.md` (phased plan; work on the current phase and respect its ex
 ## Commands
 - `npm run dev` — start server with reload (port 8080)
 - `npm run simulate` — fake Twilio caller in the terminal (needs `npm run dev`)
+- `npm run rehearse` — scripted demo calls against the real LLM in `.env`; checks tool use (uses API quota)
 - `npm test` / `npm run typecheck` — must both pass before a task is done
 - `npm run build` — compile to `dist/`
 

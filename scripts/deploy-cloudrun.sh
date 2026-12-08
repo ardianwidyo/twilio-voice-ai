@@ -63,10 +63,11 @@ for id in gemini-api-key twilio-auth-token outbound-call-token; do
     --member="serviceAccount:${RUNTIME_SA}" --role=roles/secretmanager.secretAccessor >/dev/null
 done
 
-ENV_VARS="NODE_ENV=production,LLM_PROVIDER=gemini,AGENT_PERSONA=dispatchline,CR_LANGUAGE=en-US"
-ENV_VARS+=",TWILIO_VALIDATE_SIGNATURE=true,TWILIO_ACCOUNT_SID=${TWILIO_ACCOUNT_SID},TWILIO_PHONE_NUMBER=${TWILIO_PHONE_NUMBER}"
-for optional in LLM_MODEL HUMAN_FALLBACK_NUMBER CR_TTS_PROVIDER CR_VOICE CR_TRANSCRIPTION_PROVIDER; do
-  if [[ -n "${!optional:-}" ]]; then ENV_VARS+=",${optional}=${!optional}"; fi
+# "^|^" makes gcloud split on "|" so values may contain commas (LLM_FALLBACK_MODELS).
+ENV_VARS="^|^NODE_ENV=production|LLM_PROVIDER=gemini|AGENT_PERSONA=dispatchline|CR_LANGUAGE=en-US"
+ENV_VARS+="|TWILIO_VALIDATE_SIGNATURE=true|TWILIO_ACCOUNT_SID=${TWILIO_ACCOUNT_SID}|TWILIO_PHONE_NUMBER=${TWILIO_PHONE_NUMBER}"
+for optional in LLM_MODEL LLM_FALLBACK_MODELS HUMAN_FALLBACK_NUMBER CR_TTS_PROVIDER CR_VOICE CR_TRANSCRIPTION_PROVIDER; do
+  if [[ -n "${!optional:-}" ]]; then ENV_VARS+="|${optional}=${!optional}"; fi
 done
 
 # --max-instances 1: tickets live in memory, so every call must reach the same instance.

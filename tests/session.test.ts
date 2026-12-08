@@ -269,7 +269,7 @@ describe("DispatchLine CallSession flows (US1–US4)", () => {
     const highDemandTool = session.history.find((m) => m.role === "tool" && m.name === "check_nearest_tow_unit");
     expect(highDemandTool?.role === "tool" && highDemandTool.content).toContain("High demand");
 
-    await session.handle({ type: "prompt", voicePrompt: "create another", last: true });
+    await session.handle({ type: "prompt", voicePrompt: "create another one on Oak Ave, ZIP 94107", last: true });
     const dupTool = session.history.find((m) => m.role === "tool" && m.name === "create_dispatch_ticket");
     expect(dupTool?.role === "tool" && dupTool.content).toContain("DL-1001 already exists");
   });

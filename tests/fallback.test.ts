@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import { FallbackProvider, isCapacityError } from "../src/llm/fallback.js";
+import type { ChatRequest, LlmProvider, StreamEvent } from "../src/llm/types.js";
+import { createProvider } from "../src/llm/index.js";
+import { ScriptedProvider, testConfig } from "./helpers.js";
+
+class RateLimitError extends Error {
+  status = 429;
+}
+
+/** Provider that yields `before` events, then throws `error`. */
+class FailingProvider implements LlmProvider {
+  readonly name = "failing";
+  calls = 0;
+  constructor(readonly model: string, private error: Error, private before: StreamEvent[] = []) {}
+  async *stream(): AsyncIterable<StreamEvent> {
+    this.calls++;
+    for (const ev of this.before) yield ev;
+    throw this.error;
+  }
+}
+
+function request(signal = new AbortController().signal): ChatRequest {
+  return { system: "s", messages: [{ role: "user", content: "hi" }], tools: [], signal };
+}
+
+async function collect(provider: LlmProvider, req = request()): Promise<StreamEvent[]> {
+  const out: StreamEvent[] = [];
+  for await (const ev of provider.stream(req)) out.push(ev);
+  return out;
+}
+
+describe("FallbackProvider", () => {
+  it("switches to the next model when the first is rate limited before any output", async () => {
+    const primary = new FailingProvider("primary", new RateLimitError("quota"));
+    const backup = new ScriptedProvider([[{ type: "text", text: "from backup" }]]);
+    const events = await collect(new FallbackProvider([primary, backup]));
+
+    expect(events).toEqual([{ type: "text", text: "from backup" }]);
+    expect(primary.calls).toBe(1);
+  });
+
+  it("reports each switch through onFallback", async () => {
+    const switches: string[] = [];
+    const primary = new FailingProvider("primary", new RateLimitError("quota"));
+    const backup = new ScriptedProvider([[{ type: "text", text: "ok" }]]);
+    await collect(new FallbackProvider([primary, backup], { onFallback: (from, to) => switches.push(`${from}->${to}`) }));
+    expect(switches).toEqual(["primary->scripted"]);
+  });
+
+  it("tries every model in order and rethrows the last rate-limit error", async () => {
+    const a = new FailingProvider("a", new RateLimitError("a"));
+    const b = new FailingProvider("b", new RateLimitError("b"));
+    await expect(collect(new FallbackProvider([a, b]))).rejects.toThrow("b");
+    expect([a.calls, b.calls]).toEqual([1, 1]);
+  });
+
+  it("does not fall back on errors that are not rate limits", async () => {
+    const primary = new FailingProvider("primary", new Error("bad request"));
+    const backup = new ScriptedProvider([[{ type: "text", text: "unused" }]]);
+    await expect(collect(new FallbackProvider([primary, backup]))).rejects.toThrow("bad request");
+    expect(backup.requests).toHaveLength(0);
+  });
+
+  it("does not fall back once output was already streamed to the caller", async () => {
+    const primary = new FailingProvider("primary", new RateLimitError("late"), [{ type: "text", text: "half" }]);
+    const backup = new ScriptedProvider([[{ type: "text", text: "unused" }]]);
+    await expect(collect(new FallbackProvider([primary, backup]))).rejects.toThrow("late");
+    expect(backup.requests).toHaveLength(0);
+  });
+
+  it("does not fall back when the request was aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const primary = new FailingProvider("primary", new RateLimitError("aborted"));
+    const backup = new ScriptedProvider([[{ type: "text", text: "unused" }]]);
+    await expect(collect(new FallbackProvider([primary, backup]), request(controller.signal))).rejects.toThrow();
+    expect(backup.requests).toHaveLength(0);
+  });
+
+  it("reports the primary provider's name and model", () => {
+    const provider = new FallbackProvider([new FailingProvider("main-model", new Error("x")), new ScriptedProvider([])]);
+    expect([provider.name, provider.model]).toEqual(["failing", "main-model"]);
+  });
+});
+
+describe("isCapacityError", () => {
+  it.each([
+    [{ status: 429 }, true],
+    [{ code: 429 }, true],
+    [new Error('{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}'), true],
+    [new Error("Rate limit reached for requests"), true],
+    [{ status: 503 }, true],
+    [new Error("This model is currently experiencing high demand"), true],
+    [{ status: 529 }, true],
+    [{ status: 404 }, false],
+    [new Error("Invalid API key"), false],
+    ["429", false],
+  ])("%o → %s", (err, expected) => {
+    expect(isCapacityError(err)).toBe(expected);
+  });
+});
+
+describe("createProvider with LLM_FALLBACK_MODELS", () => {
+  it("wraps the main model and the listed backups in a FallbackProvider", () => {
+    const provider = createProvider(
+      testConfig({ LLM_PROVIDER: "gemini", GEMINI_API_KEY: "test-key", LLM_FALLBACK_MODELS: " gemini-3.1-flash-lite, ,gemini-2.5-flash-lite" }),
+    );
+    expect(provider).toBeInstanceOf(FallbackProvider);
+    expect(provider.model).toBe("gemini-3.5-flash-lite");
+  });
+
+  it("returns the plain provider when no backups are configured", () => {
+    const provider = createProvider(testConfig({ LLM_PROVIDER: "gemini", GEMINI_API_KEY: "test-key" }));
+    expect(provider).not.toBeInstanceOf(FallbackProvider);
+  });
+
+  it("parses the comma-separated list and drops empty entries", () => {
+    const config = testConfig({ LLM_FALLBACK_MODELS: "a, ,b" });
+    expect(config.LLM_FALLBACK_MODELS).toEqual(["a", "b"]);
+  });
+});
+
+describe("FallbackProvider cooldown", () => {
+  class FlakyProvider implements LlmProvider {
+    readonly name = "flaky";
+    calls = 0;
+    constructor(readonly model: string, public failing: boolean) {}
+    async *stream(): AsyncIterable<StreamEvent> {
+      this.calls++;
+      if (this.failing) throw new RateLimitError(`${this.model} quota`);
+      yield { type: "text", text: this.model };
+    }
+  }
+
+  function setup() {
+    let now = 0;
+    const primary = new FlakyProvider("primary", true);
+    const backup = new FlakyProvider("backup", false);
+    const provider = new FallbackProvider([primary, backup], { cooldownMs: 1000, now: () => now });
+    return { primary, backup, provider, advance: (ms: number) => (now += ms) };
+  }
+
+  it("skips a rate-limited model on the next requests while it cools down", async () => {
+    const { primary, provider } = setup();
+    await collect(provider);
+    await collect(provider);
+    expect(primary.calls).toBe(1);
+  });
+
+  it("tries the main model again once the cooldown has passed", async () => {
+    const { primary, provider, advance } = setup();
+    await collect(provider);
+    primary.failing = false;
+    advance(1000);
+    expect(await collect(provider)).toEqual([{ type: "text", text: "primary" }]);
+  });
+
+  it("still tries every model when all of them are cooling down", async () => {
+    const { primary, backup, provider } = setup();
+    backup.failing = true;
+    await expect(collect(provider)).rejects.toThrow("backup quota");
+    primary.failing = false;
+    expect(await collect(provider)).toEqual([{ type: "text", text: "primary" }]);
+  });
+});

@@ -92,6 +92,23 @@ describe("Call quality: LLM timeout (US2)", () => {
     expect(session.history.at(-1)).toEqual({ role: "assistant", content: FALLBACK_LINE });
   });
 
+  it("logs a timeout (not an LLM error) when the SDK throws on abort", async () => {
+    class ThrowingOnAbortProvider extends StalledProvider {
+      override async *stream(req: ChatRequest): AsyncIterable<StreamEvent> {
+        yield* super.stream(req);
+        throw new Error("This operation was aborted");
+      }
+    }
+    const logged: string[] = [];
+    const logger = { info() {}, warn: (_: object, msg?: string) => logged.push(`warn:${msg}`), error: (_: object, msg?: string) => logged.push(`error:${msg}`) };
+    const { session, out } = makeSession(new ThrowingOnAbortProvider(), { llmTimeoutMs: 20, logger });
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "hello?", last: true });
+
+    expect(out.spoken()).toBe(FALLBACK_LINE);
+    expect(logged).toEqual(["warn:llm timed out"]);
+  });
+
   it("does not time out a provider that keeps streaming", async () => {
     const provider = new ScriptedProvider(
       [[{ type: "text", text: "a" }, { type: "text", text: "b" }, { type: "text", text: "c" }]],

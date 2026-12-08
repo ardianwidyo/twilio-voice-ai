@@ -39,3 +39,20 @@ one-sentence prompt.** Time to first text token, interleaved runs:
   so the adapter keeps the default. The spikes look like server-side queueing on the free tier.
 - Spikes above `LLM_TIMEOUT_MS` (8 s) will make the agent speak the fallback line. Re-measure from
   the real call path (`time to first token` log) before tuning the timeout.
+
+## Rehearsal with the real LLM (`npm run rehearse`)
+
+**2026-12-08, `gemini-3.5-flash-lite` + `LLM_FALLBACK_MODELS=gemini-3.1-flash-lite,gemini-3.5-flash`.**
+
+First run (before fixes): 4/6. Found and fixed:
+
+| Finding | Fix |
+|---|---|
+| Model invented ZIP codes the caller never gave ("94107" copied from a tool description example, later "90210") and dispatched to them | Example removed; persona forbids guessing; **dispatch tools now reject any ZIP not present in what the caller said or typed** (`src/agent/caller-digits.ts`) |
+| Free tier allows 15 requests/min per model; 429 made the agent apologise mid-call | `FallbackProvider` switches to a backup model on 429/503 before any output; busy model cools down 30 s |
+| A stall timeout surfaced as `llm error` because the SDK throws on abort | Logged as `llm timed out` |
+| `gemini-2.5-flash-lite` returns 404 for new users; `gemini-3.5-flash`/`3.6-flash` have ~5 RPM free | Backups: `gemini-3.1-flash-lite` (verified on P1), then `gemini-3.5-flash` |
+
+After fixes: **6/6 passed**. Time to first token 0.4–2.1 s per turn. Remaining nit: when the model
+tries a lookup without a ZIP, the caller hears the filler "One moment, let me check…" right before
+the agent asks for the ZIP.

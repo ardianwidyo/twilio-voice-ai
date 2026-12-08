@@ -32,6 +32,8 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com).
 - **Natural barge-in & 5-digit DTMF ZIP entry**: interrupts stop immediately without repeating cut-off text; callers can type 5-digit US ZIP codes or single-digit confirmations on their phone keypad.
 - **Inbound status lookup & outbound ETA callbacks**: returning callers can check ticket status by ID or phone number, and judges/operators can trigger outbound ETA update calls (`POST /calls/outbound` with optional `ticketId`).
 - **No dead air, no dropped calls**: a short filler line ("One moment, let me check the nearest unit for you.") plays while a lookup runs; a stalled or failing LLM is cut off after `LLM_TIMEOUT_MS` and replaced with a calm fallback line; silent callers are gently reprompted (`SILENCE_REPROMPT_MS`) before a polite goodbye.
+- **Never dispatches to an invented location**: dispatch tools only accept a ZIP code the caller actually said or typed (digits, digit words like "nine four one oh seven", or keypad entry). If the model guesses one, the tool tells it to ask instead.
+- **Survives free-tier rate limits**: list backup models in `LLM_FALLBACK_MODELS`. When the main model returns 429/503 before speaking, the next model answers at once, and the busy model sits out a short cooldown.
 - **Emergency human escalation**: reports of injuries, collisions, or unsafe traffic immediately advise 911 and hand off via `transfer_to_human` → `<Dial>`.
 - **Provider-neutral & secure by default**: switch LLM with one env var, `X-Twilio-Signature` validation, bearer-protected outbound endpoint, masked phone numbers in logs, and an offline Vitest test suite.
 
@@ -85,6 +87,15 @@ cp .env.example .env          # then set LLM_PROVIDER=mock and TWILIO_VALIDATE_S
 npm run dev                   # terminal 1
 npm run simulate              # terminal 2 — type as the caller; /int interrupts, /dtmf 1, /quit
 npm test
+```
+
+Rehearse the demo against the real LLM from `.env` (no Twilio needed). It plays six scripted calls
+(happy path, status lookup, keypad ZIP + barge-in correction, injury, keypad 9, unclear speech) and
+checks which tools the model calls:
+
+```bash
+npm run rehearse                # all scenarios, ~20 s apart to respect free-tier quotas
+npm run rehearse -- emergency   # only matching scenarios
 ```
 
 ## Run with a real phone number
@@ -155,6 +166,8 @@ Every commit in this repository was made after the submission period opened (1 D
    spoken fallback, silence reprompts and polite hang-up, tool latency budget logging.
 5. **Deploy tooling** — one-command Cloud Run deploy with Secret Manager, Twilio webhook setup,
    startup configuration warnings.
+6. **Real-LLM rehearsal & hardening** — `npm run rehearse` plays the demo calls against Gemini;
+   fixes it uncovered: ZIP codes must come from the caller, model fallback on free-tier rate limits.
 
 ## License
 

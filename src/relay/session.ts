@@ -279,7 +279,12 @@ export class CallSession {
   }
 
   private async respond(signal: AbortSignal): Promise<void> {
-    const toolCtx: ToolContext = { callSid: this.callSid ?? "", from: this.setup?.from ?? "", to: this.setup?.to ?? "" };
+    const toolCtx: ToolContext = {
+      callSid: this.callSid ?? "",
+      from: this.setup?.from ?? "",
+      to: this.setup?.to ?? "",
+      callerText: this.history.flatMap((m) => (m.role === "user" ? [m.content] : [])).join("\n"),
+    };
     const timing: TurnTiming = { started: Date.now(), firstTokenLogged: false };
     let spokenThisTurn = "";
     let effect: ToolEffect | undefined;
@@ -365,6 +370,8 @@ export class CallSession {
       }
     } catch (err) {
       if (signal.aborted) return { kind: "aborted", text };
+      // SDKs throw an AbortError when our stall timer fires: that is a timeout, not an LLM failure.
+      if (stall.signal.aborted) return this.timedOut(text);
       this.opts.logger.error({ callSid: this.callSid, err, provider: this.opts.provider.name }, "llm error");
       return { kind: "failed", text };
     } finally {
@@ -372,14 +379,16 @@ export class CallSession {
     }
 
     if (signal.aborted) return { kind: "aborted", text };
-    if (stall.signal.aborted) {
-      this.opts.logger.warn(
-        { callSid: this.callSid, provider: this.opts.provider.name, timeoutMs: this.llmTimeoutMs },
-        "llm timed out",
-      );
-      return { kind: "failed", text };
-    }
+    if (stall.signal.aborted) return this.timedOut(text);
     return { kind: "ok", text, calls };
+  }
+
+  private timedOut(text: string): RoundResult {
+    this.opts.logger.warn(
+      { callSid: this.callSid, provider: this.opts.provider.name, timeoutMs: this.llmTimeoutMs },
+      "llm timed out",
+    );
+    return { kind: "failed", text };
   }
 
   private logFirstToken(timing: TurnTiming): void {

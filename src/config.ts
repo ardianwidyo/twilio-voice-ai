@@ -27,6 +27,14 @@ const EnvSchema = z.object({
 
   LLM_PROVIDER: z.enum(["anthropic", "gemini", "deepseek", "openai", "mock"]).default("anthropic"),
   LLM_MODEL: z.string().optional(),
+  /**
+   * Comma-separated backup models of the same provider, tried in order when the main model is
+   * rate limited (free-tier quotas are per model), e.g. "gemini-3.1-flash-lite,gemini-2.5-flash-lite".
+   */
+  LLM_FALLBACK_MODELS: z
+    .string()
+    .default("")
+    .transform((v) => v.split(",").map((m) => m.trim()).filter(Boolean)),
   LLM_MAX_TOKENS: z.coerce.number().int().positive().default(400),
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.6),
 

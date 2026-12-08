@@ -101,6 +101,8 @@ Checklist:
 - [ ] Handoff ke manusia (`HUMAN_FALLBACK_NUMBER`) untuk skenario cedera/darurat diuji — tercakup test otomatis; uji nyata menunggu Fase 2
 - [x] `/speckit-checklist` untuk review akhir — spec + matriks uji: `specs/002-call-quality/`
 
+**Sudah:** `npm run rehearse` — 6 skenario demo dengan Gemini sungguhan lulus 6/6 (lihat `specs/002-call-quality/findings.md`); bug ZIP karangan & rate limit free tier sudah diperbaiki.
+
 **Kriteria selesai:** 10 panggilan uji dengan skenario berbeda (termasuk memotong, diam, DTMF kode pos,
 eskalasi darurat) lolos; catat temuan di `specs/002-*/`.
 

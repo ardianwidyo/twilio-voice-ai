@@ -17,7 +17,8 @@
     "test:watch": "vitest",
     "simulate": "tsx scripts/simulate-call.ts",
     "call:outbound": "tsx scripts/outbound-call.ts",
-    "twilio:webhook": "tsx scripts/set-webhook.ts"
+    "twilio:webhook": "tsx scripts/set-webhook.ts",
+    "rehearse": "tsx scripts/rehearse.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

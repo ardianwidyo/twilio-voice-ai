@@ -1,3 +1,4 @@
+import { wasGivenByCaller } from "./caller-digits.js";
 import { findNearestUnit } from "../dispatch/fleet.js";
 import type { DispatchStore } from "../dispatch/store.js";
 import {
@@ -21,6 +22,8 @@ export interface ToolContext {
   callSid: string;
   from: string;
   to: string;
+  /** Everything the caller said or typed so far, so tools can verify details came from the caller. */
+  callerText: string;
 }
 
 export interface ToolResult {
@@ -114,7 +117,7 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
       parameters: {
         type: "object",
         properties: {
-          zipCode: { type: "string", description: "5-digit US ZIP code, e.g. 94107." },
+          zipCode: { type: "string", description: "The 5-digit US ZIP code exactly as the caller said or typed it. Never guess one." },
           serviceType: {
             type: "string",
             enum: [...SERVICE_TYPES],
@@ -124,14 +127,11 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
         required: ["zipCode", "serviceType"],
       },
     },
-    run: (args) => {
+    run: (args, ctx) => {
       const zipCode = str(args.zipCode) ?? "";
       const serviceType = str(args.serviceType) ?? "";
-      if (!isValidZipCode(zipCode)) {
-        return {
-          output: `Invalid ZIP code "${zipCode}". Ask the caller to speak or enter a 5-digit US ZIP code on their keypad.`,
-        };
-      }
+      const zipError = zipProblem(zipCode, ctx);
+      if (zipError) return { output: zipError };
       if (!isServiceType(serviceType)) {
         return {
           output: `Unsupported service type "${serviceType}". Supported types: ${SERVICE_TYPES.join(", ")}.`,
@@ -161,7 +161,7 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
         properties: {
           serviceType: { type: "string", enum: [...SERVICE_TYPES], description: "Type of roadside issue." },
           location: { type: "string", description: "Highway, exit, street, or landmark." },
-          zipCode: { type: "string", description: "5-digit US ZIP code." },
+          zipCode: { type: "string", description: "The 5-digit US ZIP code exactly as the caller said or typed it. Never guess one." },
           vehicleDescription: { type: "string", description: "Color and make/model, e.g. blue Toyota Camry." },
           callerSafe: { type: "boolean", description: "True if caller confirmed they are safe and out of traffic." },
           allowDuplicate: {
@@ -186,9 +186,8 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
             "Caller safety is not confirmed yet. Confirm everyone is safe away from traffic first, or call transfer_to_human if they are in danger.",
         };
       }
-      if (!isValidZipCode(zipCode)) {
-        return { output: `Invalid ZIP code "${zipCode}". Ask the caller for a 5-digit US ZIP code.` };
-      }
+      const zipError = zipProblem(zipCode, ctx);
+      if (zipError) return { output: zipError };
       if (!isServiceType(serviceType)) {
         return { output: `Unsupported service type "${serviceType}".` };
       }
@@ -269,15 +268,14 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
         required: ["ticketId"],
       },
     },
-    run: (args) => {
+    run: (args, ctx) => {
       const ticketId = str(args.ticketId) ?? "";
       const location = str(args.location);
       const zipCode = str(args.zipCode);
       const rawService = str(args.serviceType);
 
-      if (zipCode && !isValidZipCode(zipCode)) {
-        return { output: `Invalid ZIP code "${zipCode}". Ask the caller for a 5-digit US ZIP code.` };
-      }
+      const zipError = zipCode ? zipProblem(zipCode, ctx) : undefined;
+      if (zipError) return { output: zipError };
       let serviceType: ServiceType | undefined;
       if (rawService) {
         if (!isServiceType(rawService)) return { output: `Unsupported service type "${rawService}".` };
@@ -303,6 +301,17 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
     getDispatchStatus,
     updateDispatchTicket,
   ];
+}
+
+/** Why a ZIP code cannot be used yet, phrased as an instruction to the model; undefined when it is fine. */
+function zipProblem(zipCode: string, ctx: ToolContext): string | undefined {
+  if (!isValidZipCode(zipCode)) {
+    return `Invalid ZIP code "${zipCode}". Ask the caller to say or type their 5-digit US ZIP code on the keypad.`;
+  }
+  if (!wasGivenByCaller(zipCode, ctx.callerText)) {
+    return `The caller has not given ZIP code ${zipCode}. Do not guess. Ask the caller for their 5-digit ZIP code (they can type it on the keypad).`;
+  }
+  return undefined;
 }
 
 function str(v: unknown): string | undefined {

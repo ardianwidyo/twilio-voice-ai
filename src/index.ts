@@ -3,7 +3,10 @@ import { createProvider } from "./llm/index.js";
 import { buildServer } from "./server.js";
 
 const config = loadConfig();
-const provider = createProvider(config);
+// `app` is assigned before any call can reach the provider, so the callback can log through it.
+const provider = createProvider(config, {
+  onFallback: (from, to) => app.log.warn({ from, to }, "llm out of capacity, switching to backup model"),
+});
 const app = await buildServer({ config, provider });
 
 try {
