@@ -1,6 +1,7 @@
 import type { AgentTool, ToolContext, ToolEffect, ToolResult } from "../agent/tools.js";
 import {
   buildSystemPrompt,
+  EMERGENCY_911_ADVICE,
   SILENCE_GOODBYE,
   SILENCE_REPROMPT,
   type CallMode,
@@ -293,6 +294,7 @@ export class CallSession {
     const timing: TurnTiming = { started: Date.now(), firstTokenLogged: false };
     let spokenThisTurn = "";
     let effect: ToolEffect | undefined;
+    let remindedToTransfer = false;
 
     for (let round = 0; round <= this.maxToolRounds; round++) {
       const result = await this.streamRound(signal, timing);
@@ -319,19 +321,29 @@ export class CallSession {
       }
       spokenThisTurn = joinSpoken(spokenThisTurn, text);
 
-      if (calls.length === 0) break;
+      if (calls.length === 0) {
+        // The model told the caller they are being transferred but forgot the tool: remind it once.
+        if (!remindedToTransfer && this.promisedTransfer(text)) {
+          remindedToTransfer = true;
+          this.opts.logger.warn({ callSid: this.callSid }, "agent promised a transfer without calling the tool");
+          this.history.push({ role: "user", content: TRANSFER_REMINDER });
+          continue;
+        }
+        break;
+      }
       effect ??= runs.find((r) => r.result.effect)?.result.effect;
 
       // end_call / transfer: don't ask the model to talk again, just finish the call.
       if (effect) break;
     }
 
-    // If the model invoked end_call / transfer_to_human without speaking first, speak a brief closing line.
-    if (effect && !spokenThisTurn.trim()) {
-      const closing =
-        effect.kind === "transfer" ? "Connecting you to a live dispatcher now." : "Stay safe. Goodbye.";
-      spokenThisTurn = closing;
-      this.opts.send({ type: "text", token: closing, last: false });
+    if (effect) {
+      const closing = closingLine(effect, spokenThisTurn);
+      if (closing) {
+        // Separate from what the model already said so TTS does not glue the sentences together.
+        this.opts.send({ type: "text", token: spokenThisTurn.trim() ? ` ${closing}` : closing, last: false });
+        spokenThisTurn = joinSpoken(spokenThisTurn, closing);
+      }
     }
 
     // Flush TTS for this turn.
@@ -409,6 +421,11 @@ export class CallSession {
   }
 
   /** Speak the filler of the first called tool that has one; returns what was spoken. */
+  private promisedTransfer(text: string): boolean {
+    const canTransfer = this.opts.tools.some((t) => t.definition.name === "transfer_to_human");
+    return canTransfer && PROMISES_TRANSFER.test(text);
+  }
+
   /** Speak the filler of the first tool that ran successfully and has one; returns what was spoken. */
   private speakFiller(runs: ToolRun[]): string {
     const filler = runs
@@ -518,6 +535,29 @@ export class CallSession {
       if (m?.role === "user") return;
     }
   }
+}
+
+const MENTIONS_911 = /\b911\b|nine[\s-]one[\s-]one/i;
+/** "I'm transferring you to a live dispatcher", "connecting you to a person", … (not "connect you with a tow truck"). */
+const PROMISES_TRANSFER =
+  /\b(transferr?ing|transfer|connecting|connect)\s+you\s+to\b[^.!?]*\b(live|human|person|dispatcher|agent|someone|coordinator)\b/i;
+/** Fed to the model (never spoken) when it promised a transfer but did not call the tool. */
+const TRANSFER_REMINDER =
+  "[System note: you told the caller you are transferring them, but you did not call transfer_to_human. " +
+  "Call transfer_to_human now (set emergency if anyone is hurt or in danger) without saying anything else.]";
+
+/**
+ * What must still be said before hanging up or transferring: a short goodbye/connecting line if the
+ * model said nothing, and 911 advice on every emergency transfer that did not mention 911 already.
+ */
+function closingLine(effect: ToolEffect, spoken: string): string {
+  const parts: string[] = [];
+  const isEmergency = effect.kind === "transfer" && effect.emergency === true;
+  if (isEmergency && !MENTIONS_911.test(spoken)) parts.push(EMERGENCY_911_ADVICE);
+  if (!spoken.trim()) {
+    parts.push(effect.kind === "transfer" ? "Connecting you to a live dispatcher now." : "Stay safe. Goodbye.");
+  }
+  return parts.join(" ");
 }
 
 function joinSpoken(a: string, b: string): string {

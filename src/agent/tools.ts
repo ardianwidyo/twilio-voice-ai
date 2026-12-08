@@ -16,7 +16,14 @@ import type { ToolDefinition } from "../llm/types.js";
  * - "end": finish speaking, then hang up (sends ConversationRelay `end`).
  * - "transfer": hand off to the human fallback number.
  */
-export type ToolEffect = { kind: "end"; reason?: string } | { kind: "transfer"; reason?: string };
+export type ToolEffect =
+  | { kind: "end"; reason?: string }
+  | {
+      kind: "transfer";
+      reason?: string;
+      /** Injury, crash or danger: the caller must hear 911 advice before the handoff. */
+      emergency?: boolean;
+    };
 
 export interface ToolContext {
   callSid: string;
@@ -69,8 +76,15 @@ function makeTransferToHuman(humanFallback: boolean): AgentTool {
         "Transfer the caller to a live human dispatcher. Tell the caller you are transferring them before calling this.",
       parameters: {
         type: "object",
-        properties: { reason: { type: "string", description: "Why the caller needs a human." } },
-        required: ["reason"],
+        properties: {
+          reason: { type: "string", description: "Why the caller needs a human." },
+          emergency: {
+            type: "boolean",
+            description:
+              "True if anyone is injured, there was a crash or fire, a medical emergency, the caller is in an active traffic lane, or pressed 9.",
+          },
+        },
+        required: ["reason", "emergency"],
       },
     },
     run: (args) => {
@@ -80,7 +94,10 @@ function makeTransferToHuman(humanFallback: boolean): AgentTool {
             "Live human agents are currently unavailable on this line. Apologize clearly, and if this is a medical or safety emergency, advise the caller to hang up and dial 911 immediately.",
         };
       }
-      return { output: "Transfer started.", effect: { kind: "transfer", reason: str(args.reason) } };
+      return {
+        output: "Transfer started.",
+        effect: { kind: "transfer", reason: str(args.reason), emergency: args.emergency === true },
+      };
     },
   };
 }

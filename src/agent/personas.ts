@@ -36,6 +36,9 @@ You are speaking on a live phone call. Your words are converted to speech.
 - Never invent facts about the caller; use tools when you need information.
 `.trim();
 
+/** Always spoken on an emergency transfer unless the agent already mentioned 911 itself. */
+export const EMERGENCY_911_ADVICE = "If anyone's life is in danger, please call 911 right away.";
+
 /** Spoken when the caller stays silent after the agent finished talking. */
 export const SILENCE_REPROMPT = "Are you still there? Take your time, I'm right here.";
 /** Spoken before hanging up after repeated silence. */

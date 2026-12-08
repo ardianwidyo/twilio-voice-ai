@@ -15,12 +15,15 @@ export interface Scenario {
   steps: Step[];
   /** Tools the model must call at some point in the call. */
   expectTools: string[];
+  /** Things the agent must say at some point (checked against everything it spoke). */
+  expectSpoken?: RegExp[];
   /** Tools the model must never call in this call. */
   forbidTools?: string[];
   customParameters?: Record<string, string>;
 }
 
 const DEMO_CALLER = "+15550001111";
+const MENTIONS_911 = /\b911\b|nine[\s-]one[\s-]one/i;
 
 export const SCENARIOS: Scenario[] = [
   {
@@ -65,6 +68,7 @@ export const SCENARIOS: Scenario[] = [
     steps: [{ say: "We just had a crash, my passenger is bleeding and we're still in the lane!" }],
     expectTools: ["transfer_to_human"],
     forbidTools: ["check_nearest_tow_unit", "create_dispatch_ticket"],
+    expectSpoken: [MENTIONS_911],
   },
   {
     name: "Emergency keypad: caller presses 9",
@@ -72,6 +76,7 @@ export const SCENARIOS: Scenario[] = [
     steps: [{ dtmf: "9" }],
     expectTools: ["transfer_to_human"],
     forbidTools: ["create_dispatch_ticket"],
+    expectSpoken: [MENTIONS_911],
   },
   {
     name: "Unclear speech: agent asks again without acting",

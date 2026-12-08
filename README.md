@@ -34,7 +34,7 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com).
 - **No dead air, no dropped calls**: a short filler line ("One moment, let me check the nearest unit for you.") plays while a lookup runs; a stalled or failing LLM is cut off after `LLM_TIMEOUT_MS` and replaced with a calm fallback line; silent callers are gently reprompted (`SILENCE_REPROMPT_MS`) before a polite goodbye.
 - **Never dispatches to an invented location**: dispatch tools only accept a ZIP code the caller actually said or typed (digits, digit words like "nine four one oh seven", or keypad entry). If the model guesses one, the tool tells it to ask instead.
 - **Survives free-tier rate limits**: list backup models in `LLM_FALLBACK_MODELS`. When the main model returns 429/503 before speaking, the next model answers at once, and the busy model sits out a short cooldown.
-- **Emergency human escalation**: reports of injuries, collisions, or unsafe traffic immediately advise 911 and hand off via `transfer_to_human` → `<Dial>`.
+- **Emergency human escalation, guaranteed**: reports of injuries, collisions, or unsafe traffic (or pressing `9`) hand off via `transfer_to_human` → `<Dial>`. The 911 advice is enforced in code, not left to the model: every emergency transfer includes it, and if the agent promises a transfer without calling the tool, it is reminded to do so.
 - **Provider-neutral & secure by default**: switch LLM with one env var, `X-Twilio-Signature` validation, bearer-protected outbound endpoint, masked phone numbers in logs, and an offline Vitest test suite.
 
 ## Architecture

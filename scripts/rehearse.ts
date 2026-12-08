@@ -18,6 +18,8 @@ import { CallSession, type Logger } from "../src/relay/session.js";
 import { SCENARIOS, type Scenario, type Step } from "./lib/scenarios.js";
 
 interface TurnLog {
+  /** Every line the agent spoke, in order. */
+  transcript: string[];
   tools: Array<{ name: string; args: unknown }>;
   firstTokenMs: number[];
   problems: string[];
@@ -53,7 +55,7 @@ async function runStep(session: CallSession, step: Step, lastSpoken: string): Pr
 }
 
 async function runScenario(scenario: Scenario): Promise<boolean> {
-  const log: TurnLog = { tools: [], firstTokenMs: [], problems: [] };
+  const log: TurnLog = { transcript: [], tools: [], firstTokenMs: [], problems: [] };
   let spoken = "";
   const session = new CallSession({
     provider,
@@ -68,6 +70,7 @@ async function runScenario(scenario: Scenario): Promise<boolean> {
       spoken += msg.token;
       if (msg.last && spoken.trim()) {
         console.log(`    agent> ${spoken.trim()}`);
+        log.transcript.push(spoken.trim());
         spoken = "";
       }
     },
@@ -101,7 +104,10 @@ function report(scenario: Scenario, log: TurnLog, ended: boolean): boolean {
   const called = log.tools.map((t) => t.name);
   const missing = scenario.expectTools.filter((t) => !called.includes(t));
   const forbidden = (scenario.forbidTools ?? []).filter((t) => called.includes(t));
+  const said = log.transcript.join(" ");
+  const unsaid = (scenario.expectSpoken ?? []).filter((pattern) => !pattern.test(said));
   const failures = [
+    ...unsaid.map((pattern) => `agent never said ${pattern}`),
     ...missing.map((t) => `expected tool ${t} was not called`),
     ...forbidden.map((t) => `tool ${t} must not be called`),
     ...log.problems,

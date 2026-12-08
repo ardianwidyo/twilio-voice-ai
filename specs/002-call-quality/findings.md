@@ -57,3 +57,15 @@ After fixes: **6/6 passed**. Time to first token 0.4–2.1 s per turn. A last ni
 tries a lookup without a ZIP, the caller hears the filler "One moment, let me check…" right before
 the agent asks for the ZIP. Tools now run before the filler, and a refused call (`ToolResult.rejected`)
 gets no filler, so the agent goes straight to its question.
+
+## Emergency path hardening
+
+Rehearsal runs showed two unsafe behaviours on injury calls with the real model:
+
+| Finding (real Gemini) | Fix |
+|---|---|
+| Transfer without any 911 advice in some runs | `transfer_to_human` requires `emergency`; on an emergency transfer the session adds "If anyone's life is in danger, please call 911 right away." unless the agent already mentioned 911 |
+| ~1 in 5 runs: agent said "I'm transferring you to a live dispatcher" but never called the tool | Session detects a promised transfer without the tool and reminds the model once to call `transfer_to_human` |
+
+Rehearsal also checks spoken content now (`expectSpoken`): both emergency scenarios must mention 911.
+After the fix: both emergency scenarios passed 4/4 runs, 911 advice present every time.

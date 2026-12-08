@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PERSONAS, SILENCE_GOODBYE, SILENCE_REPROMPT } from "../src/agent/personas.js";
+import { EMERGENCY_911_ADVICE, PERSONAS, SILENCE_GOODBYE, SILENCE_REPROMPT } from "../src/agent/personas.js";
 import { dispatchTools } from "../src/agent/tools.js";
 import { DispatchStore } from "../src/dispatch/store.js";
 import type { ChatRequest, LlmProvider, StreamEvent } from "../src/llm/types.js";
@@ -202,5 +202,94 @@ describe("Call quality: silence handling (US3)", () => {
     await session.close();
     await vi.advanceTimersByTimeAsync(5000);
     expect(out.sent).toHaveLength(0);
+  });
+});
+
+describe("Call quality: emergency transfers always advise 911", () => {
+  function transfer(emergency: boolean): StreamEvent {
+    return { type: "tool_call", call: { id: "t1", name: "transfer_to_human", args: { reason: "injury", emergency } } };
+  }
+
+  it("adds 911 advice when the agent transfers an emergency without mentioning it", async () => {
+    const provider = new ScriptedProvider([[{ type: "text", text: "I'm transferring you to a live dispatcher now." }, transfer(true)]]);
+    const { session, out } = makeSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "my passenger is bleeding", last: true });
+
+    expect(out.spoken()).toContain(EMERGENCY_911_ADVICE);
+    const end = out.sent.at(-1) as { type: string; handoffData: string };
+    expect(JSON.parse(end.handoffData).reasonCode).toBe("live-agent-handoff");
+  });
+
+  it("speaks the 911 advice before connecting when the model said nothing", async () => {
+    const { session, out } = makeSession(new ScriptedProvider([[transfer(true)]]));
+    await session.handle(setup);
+    await session.handle({ type: "dtmf", digit: "9" });
+
+    expect(out.spoken()).toBe(`${EMERGENCY_911_ADVICE} Connecting you to a live dispatcher now.`);
+  });
+
+  it("does not repeat the advice when the agent already mentioned 911", async () => {
+    const provider = new ScriptedProvider([[{ type: "text", text: "Please call nine-one-one now. Transferring you." }, transfer(true)]]);
+    const { session, out } = makeSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "we crashed", last: true });
+
+    expect(out.spoken()).not.toContain(EMERGENCY_911_ADVICE);
+  });
+
+  it("does not add 911 advice to a non-emergency transfer", async () => {
+    const provider = new ScriptedProvider([[{ type: "text", text: "Connecting you to a person." }, transfer(false)]]);
+    const { session, out } = makeSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "can I talk to a person?", last: true });
+
+    expect(out.spoken()).toBe("Connecting you to a person.");
+  });
+});
+
+describe("Call quality: a promised transfer actually happens", () => {
+  const transferCall: StreamEvent = {
+    type: "tool_call",
+    call: { id: "t1", name: "transfer_to_human", args: { reason: "injury", emergency: true } },
+  };
+
+  it("reminds the model once when it says it is transferring but does not call the tool", async () => {
+    const provider = new ScriptedProvider([
+      [{ type: "text", text: "I am transferring you to a live human dispatcher right now." }],
+      [transferCall],
+    ]);
+    const { session, out } = makeSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "my passenger is bleeding", last: true });
+
+    expect(provider.requests).toHaveLength(2);
+    const reminder = provider.requests[1]!.messages.at(-1);
+    expect(reminder?.role === "user" && reminder.content).toContain("transfer_to_human");
+    expect(out.spoken()).toContain(EMERGENCY_911_ADVICE);
+    const end = out.sent.at(-1) as { type: string; handoffData: string };
+    expect(JSON.parse(end.handoffData).reasonCode).toBe("live-agent-handoff");
+  });
+
+  it("reminds only once per turn", async () => {
+    const provider = new ScriptedProvider([
+      [{ type: "text", text: "Connecting you to a live dispatcher." }],
+      [{ type: "text", text: "Okay." }],
+    ]);
+    const { session } = makeSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "help, there's a fire", last: true });
+
+    expect(provider.requests).toHaveLength(2);
+    expect(session.isEnded).toBe(false);
+  });
+
+  it("does not remind on ordinary replies that mention connecting", async () => {
+    const provider = new ScriptedProvider([[{ type: "text", text: "I can connect you with a tow truck in 20 minutes." }]]);
+    const { session } = makeSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "flat tire", last: true });
+
+    expect(provider.requests).toHaveLength(1);
   });
 });
