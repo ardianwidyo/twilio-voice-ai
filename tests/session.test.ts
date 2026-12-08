@@ -338,7 +338,8 @@ describe("DispatchLine CallSession flows (US1–US4)", () => {
     const { session, out } = makeDispatchSession(provider, { store });
     await session.handle(setup);
     await session.handle({ type: "prompt", voicePrompt: "Wait, it's actually Exit 42!", last: true });
-    expect(out.spoken()).toBe("Updated to Exit 42.");
+    // The model called the tool without speaking, so the tool's filler line plays first.
+    expect(out.spoken()).toBe("One moment, I'm updating your request.Updated to Exit 42.");
     expect(store.getById("DL-1001")?.location).toBe("I-95 Exit 42");
   });
 

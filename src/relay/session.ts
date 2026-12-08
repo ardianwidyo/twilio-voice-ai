@@ -1,5 +1,11 @@
 import type { AgentTool, ToolContext, ToolEffect } from "../agent/tools.js";
-import { buildSystemPrompt, type CallMode, type Persona } from "../agent/personas.js";
+import {
+  buildSystemPrompt,
+  SILENCE_GOODBYE,
+  SILENCE_REPROMPT,
+  type CallMode,
+  type Persona,
+} from "../agent/personas.js";
 import { maskPhone } from "../dispatch/store.js";
 import type { ChatMessage, LlmProvider, ToolCall } from "../llm/types.js";
 import type { InboundMessage, OutboundMessage, SetupMessage } from "./protocol.js";
@@ -25,9 +31,27 @@ export interface CallSessionOptions {
    * Defaults to 0 (flush immediately on each press) to preserve synchronous unit tests.
    */
   dtmfFlushMs?: number;
+  /** Abort an LLM round when no stream event arrives for this long (ms). 0 disables. */
+  llmTimeoutMs?: number;
+  /** Reprompt after the caller is silent this long (ms) after the agent finished talking. 0 disables. */
+  silenceTimeoutMs?: number;
+  /** Reprompts before hanging up on a silent caller. */
+  maxSilenceReprompts?: number;
 }
 
 export const FALLBACK_LINE = "Sorry, I'm having a little trouble right now. Could you say that again?";
+/** Latency budget for a tool; slower calls are logged as warnings. */
+export const SLOW_TOOL_MS = 200;
+
+interface TurnTiming {
+  started: number;
+  firstTokenLogged: boolean;
+}
+
+type RoundResult =
+  | { kind: "ok"; text: string; calls: ToolCall[] }
+  | { kind: "aborted"; text: string }
+  | { kind: "failed"; text: string };
 
 /** Rough speaking time so the last sentence is not cut off before we hang up. */
 export function estimateSpeechMs(text: string): number {
@@ -52,11 +76,19 @@ export class CallSession {
   private readonly maxToolRounds: number;
   private readonly speechDelayMs: (t: string) => number;
   private readonly dtmfFlushMs: number;
+  private readonly llmTimeoutMs: number;
+  private readonly silenceTimeoutMs: number;
+  private readonly maxSilenceReprompts: number;
+  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private silenceReprompts = 0;
 
   constructor(private opts: CallSessionOptions) {
     this.maxToolRounds = opts.maxToolRounds ?? 4;
     this.speechDelayMs = opts.speechDelayMs ?? estimateSpeechMs;
     this.dtmfFlushMs = opts.dtmfFlushMs ?? 0;
+    this.llmTimeoutMs = opts.llmTimeoutMs ?? 0;
+    this.silenceTimeoutMs = opts.silenceTimeoutMs ?? 0;
+    this.maxSilenceReprompts = opts.maxSilenceReprompts ?? 2;
   }
 
   get callSid(): string | undefined {
@@ -100,22 +132,26 @@ export class CallSession {
           },
           "call setup",
         );
+        this.armSilenceTimer(spokenGreeting);
         return;
       }
 
       case "prompt":
         if (!msg.last) return; // ignore partial transcripts
         if (!msg.voicePrompt.trim()) return;
+        this.onCallerActivity();
         this.opts.logger.info({ callSid: this.callSid, caller: msg.voicePrompt }, "caller said");
         await this.startTurn(msg.voicePrompt);
         return;
 
       case "dtmf":
+        this.onCallerActivity();
         this.opts.logger.info({ callSid: this.callSid, digit: msg.digit }, "dtmf");
         await this.handleDtmf(msg.digit);
         return;
 
       case "interrupt":
+        this.clearSilenceTimer();
         await this.cancelCurrent();
         this.trimLastAssistant(msg.utteranceUntilInterrupt);
         this.opts.logger.info({ callSid: this.callSid, heard: msg.utteranceUntilInterrupt }, "caller interrupted");
@@ -132,9 +168,15 @@ export class CallSession {
 
   /** Stop any in-flight generation and clear timers (call on socket close too). */
   async close(): Promise<void> {
+    this.clearSilenceTimer();
     this.clearDtmfBuffer();
     await this.cancelCurrent();
     this.ended = true;
+  }
+
+  private onCallerActivity(): void {
+    this.clearSilenceTimer();
+    this.silenceReprompts = 0;
   }
 
   private async handleDtmf(digit: string): Promise<void> {
@@ -238,75 +280,31 @@ export class CallSession {
 
   private async respond(signal: AbortSignal): Promise<void> {
     const toolCtx: ToolContext = { callSid: this.callSid ?? "", from: this.setup?.from ?? "", to: this.setup?.to ?? "" };
-    const started = Date.now();
-    let firstTokenLogged = false;
+    const timing: TurnTiming = { started: Date.now(), firstTokenLogged: false };
     let spokenThisTurn = "";
     let effect: ToolEffect | undefined;
 
     for (let round = 0; round <= this.maxToolRounds; round++) {
-      let text = "";
-      const calls: ToolCall[] = [];
-
-      try {
-        for await (const ev of this.opts.provider.stream({
-          system: this.system,
-          messages: this.history,
-          tools: this.opts.tools.map((t) => t.definition),
-          signal,
-        })) {
-          if (signal.aborted) break;
-          if (ev.type === "text") {
-            const token = sanitizeForSpeech(ev.text);
-            if (!token) continue;
-            if (!firstTokenLogged) {
-              firstTokenLogged = true;
-              this.opts.logger.info({ callSid: this.callSid, ms: Date.now() - started }, "time to first token");
-            }
-            text += token;
-            this.opts.send({ type: "text", token, last: false });
-          } else if (ev.type === "tool_call") {
-            calls.push(ev.call);
-          }
-        }
-      } catch (err) {
-        if (signal.aborted) {
-          this.pushAssistant(text, []);
-          return;
-        }
-        this.opts.logger.error({ callSid: this.callSid, err, provider: this.opts.provider.name }, "llm error");
-        this.opts.send({ type: "text", token: FALLBACK_LINE, last: true });
-        this.pushAssistant(text + FALLBACK_LINE, []);
-        return;
-      }
-
-      if (signal.aborted) {
+      const result = await this.streamRound(signal, timing);
+      if (result.kind === "aborted") {
         // Never keep tool calls without results: providers reject such histories.
-        this.pushAssistant(text, []);
+        this.pushAssistant(result.text, []);
         return;
       }
+      if (result.kind === "failed") {
+        this.opts.send({ type: "text", token: FALLBACK_LINE, last: true });
+        this.pushAssistant(result.text + FALLBACK_LINE, []);
+        this.armSilenceTimer(FALLBACK_LINE);
+        return;
+      }
+
+      const { calls } = result;
+      const text = result.text || (spokenThisTurn ? "" : this.speakFiller(calls));
       this.pushAssistant(text, calls);
-      spokenThisTurn += text;
+      spokenThisTurn = joinSpoken(spokenThisTurn, text);
 
       if (calls.length === 0) break;
-
-      for (const call of calls) {
-        const tool = this.opts.tools.find((t) => t.definition.name === call.name);
-        let output: string;
-        if (!tool) {
-          output = `Unknown tool "${call.name}".`;
-        } else {
-          try {
-            const result = await tool.run(call.args, toolCtx);
-            output = result.output;
-            effect ??= result.effect;
-          } catch (err) {
-            this.opts.logger.error({ callSid: this.callSid, err, tool: call.name }, "tool failed");
-            output = `Tool "${call.name}" failed.`;
-          }
-        }
-        this.opts.logger.info({ callSid: this.callSid, tool: call.name, args: call.args }, "tool called");
-        this.history.push({ role: "tool", toolCallId: call.id, name: call.name, content: output });
-      }
+      effect ??= await this.runTools(calls, toolCtx);
 
       // end_call / transfer: don't ask the model to talk again, just finish the call.
       if (effect) break;
@@ -322,9 +320,153 @@ export class CallSession {
 
     // Flush TTS for this turn.
     this.opts.send({ type: "text", token: "", last: true });
-    this.opts.logger.info({ callSid: this.callSid, agent: spokenThisTurn, ms: Date.now() - started }, "agent replied");
+    this.opts.logger.info(
+      { callSid: this.callSid, agent: spokenThisTurn, ms: Date.now() - timing.started },
+      "agent replied",
+    );
 
     if (effect) await this.finish(effect, spokenThisTurn, signal);
+    else this.armSilenceTimer(spokenThisTurn);
+  }
+
+  /**
+   * Stream one LLM round. The request is aborted when no stream event arrives within
+   * `llmTimeoutMs`, so a stalled provider turns into a spoken fallback instead of dead air.
+   */
+  private async streamRound(signal: AbortSignal, timing: TurnTiming): Promise<RoundResult> {
+    const stall = new AbortController();
+    let stallTimer: ReturnType<typeof setTimeout> | null = null;
+    const rearmStallTimer = () => {
+      if (this.llmTimeoutMs <= 0) return;
+      if (stallTimer) clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => stall.abort(), this.llmTimeoutMs);
+    };
+    const llmSignal = AbortSignal.any([signal, stall.signal]);
+    let text = "";
+    const calls: ToolCall[] = [];
+
+    rearmStallTimer();
+    try {
+      for await (const ev of this.opts.provider.stream({
+        system: this.system,
+        messages: this.history,
+        tools: this.opts.tools.map((t) => t.definition),
+        signal: llmSignal,
+      })) {
+        if (llmSignal.aborted) break;
+        rearmStallTimer();
+        if (ev.type === "tool_call") calls.push(ev.call);
+        if (ev.type !== "text") continue;
+        const token = sanitizeForSpeech(ev.text);
+        if (!token) continue;
+        this.logFirstToken(timing);
+        text += token;
+        this.opts.send({ type: "text", token, last: false });
+      }
+    } catch (err) {
+      if (signal.aborted) return { kind: "aborted", text };
+      this.opts.logger.error({ callSid: this.callSid, err, provider: this.opts.provider.name }, "llm error");
+      return { kind: "failed", text };
+    } finally {
+      if (stallTimer) clearTimeout(stallTimer);
+    }
+
+    if (signal.aborted) return { kind: "aborted", text };
+    if (stall.signal.aborted) {
+      this.opts.logger.warn(
+        { callSid: this.callSid, provider: this.opts.provider.name, timeoutMs: this.llmTimeoutMs },
+        "llm timed out",
+      );
+      return { kind: "failed", text };
+    }
+    return { kind: "ok", text, calls };
+  }
+
+  private logFirstToken(timing: TurnTiming): void {
+    if (timing.firstTokenLogged) return;
+    timing.firstTokenLogged = true;
+    this.opts.logger.info({ callSid: this.callSid, ms: Date.now() - timing.started }, "time to first token");
+  }
+
+  /** Speak the filler of the first called tool that has one; returns what was spoken. */
+  private speakFiller(calls: ToolCall[]): string {
+    const filler = calls
+      .map((c) => this.opts.tools.find((t) => t.definition.name === c.name)?.filler)
+      .find((f): f is string => Boolean(f));
+    if (!filler) return "";
+    this.opts.send({ type: "text", token: filler, last: true });
+    return filler;
+  }
+
+  /** Run the tools in order, append their results to history, and return the first effect. */
+  private async runTools(calls: ToolCall[], ctx: ToolContext): Promise<ToolEffect | undefined> {
+    let effect: ToolEffect | undefined;
+    for (const call of calls) {
+      const started = Date.now();
+      const result = await this.runTool(call, ctx);
+      effect ??= result.effect;
+      const ms = Date.now() - started;
+      const log = { callSid: this.callSid, tool: call.name, args: call.args, ms };
+      if (ms > SLOW_TOOL_MS) this.opts.logger.warn(log, "slow tool");
+      else this.opts.logger.info(log, "tool called");
+      this.history.push({ role: "tool", toolCallId: call.id, name: call.name, content: result.output });
+    }
+    return effect;
+  }
+
+  private async runTool(call: ToolCall, ctx: ToolContext): Promise<{ output: string; effect?: ToolEffect }> {
+    const tool = this.opts.tools.find((t) => t.definition.name === call.name);
+    if (!tool) return { output: `Unknown tool "${call.name}".` };
+    try {
+      return await tool.run(call.args, ctx);
+    } catch (err) {
+      this.opts.logger.error({ callSid: this.callSid, err, tool: call.name }, "tool failed");
+      return { output: `Tool "${call.name}" failed.` };
+    }
+  }
+
+  /** Wait for the caller after the agent stops talking; reprompt or hang up if they stay silent. */
+  private armSilenceTimer(lastSpoken: string): void {
+    this.clearSilenceTimer();
+    if (this.silenceTimeoutMs <= 0 || this.ended) return;
+    const delay = this.speechDelayMs(lastSpoken) + this.silenceTimeoutMs;
+    this.silenceTimer = setTimeout(() => {
+      this.silenceTimer = null;
+      void this.onSilence();
+    }, delay);
+  }
+
+  private clearSilenceTimer(): void {
+    if (this.silenceTimer) clearTimeout(this.silenceTimer);
+    this.silenceTimer = null;
+  }
+
+  private async onSilence(): Promise<void> {
+    if (this.ended || this.current) return;
+    this.silenceReprompts += 1;
+    this.opts.logger.info({ callSid: this.callSid, reprompt: this.silenceReprompts }, "caller silent");
+
+    if (this.silenceReprompts <= this.maxSilenceReprompts) {
+      this.sayLine(SILENCE_REPROMPT);
+      this.armSilenceTimer(SILENCE_REPROMPT);
+      return;
+    }
+
+    this.sayLine(SILENCE_GOODBYE);
+    // Registered as the current turn so a late "I'm here!" aborts the hang-up.
+    const controller = new AbortController();
+    const done = this.finish({ kind: "end", reason: "caller silent" }, SILENCE_GOODBYE, controller.signal);
+    this.current = { controller, done };
+    await done;
+    if (this.current?.controller === controller) this.current = null;
+  }
+
+  /** Speak a fixed line outside of an LLM turn and remember it in history. */
+  private sayLine(line: string): void {
+    this.opts.send({ type: "text", token: line, last: true });
+    const last = this.history.at(-1);
+    if (last?.role === "assistant" && !last.toolCalls?.length) last.content = joinSpoken(last.content, line);
+    else this.history.push({ role: "assistant", content: line });
   }
 
   private async finish(effect: ToolEffect, spoken: string, signal: AbortSignal): Promise<void> {
@@ -355,6 +497,10 @@ export class CallSession {
       if (m?.role === "user") return;
     }
   }
+}
+
+function joinSpoken(a: string, b: string): string {
+  return [a, b].filter(Boolean).join(" ");
 }
 
 /** Strip characters that TTS would read aloud or that indicate markdown. */

@@ -17,7 +17,7 @@ sebelum kriteria selesai terpenuhi, kecuali fase yang ditandai *paralel*.
 | 1 | 6–10 Des | Ide & spesifikasi | `specs/001-dispatchline/spec.md` | ✅ Selesai |
 | 2 | 6–20 Des *(paralel)* | Akun & nomor Twilio | Panggilan nyata pertama berhasil (Gemini + `en-US`) | ⏳ Menunggu |
 | 3 | 11 Des–3 Jan | Fitur inti | Persona DispatchLine + tools dispatch nyata + test | 🔄 Kode & test siap (tinggal uji panggilan nyata) |
-| 4 | 4–12 Jan | Kualitas percakapan | Latensi < 1 dtk, barge-in, DTMF, error fallback mulus | ⏳ Menunggu |
+| 4 | 4–12 Jan | Kualitas percakapan | Latensi < 1 dtk, barge-in, DTMF, error fallback mulus | 🔄 Kode & test siap (tinggal 10 panggilan uji nyata) |
 | 5 | 13–17 Jan | Deploy | Cloud Run 24/7 siap ditelepon juri | ⏳ Menunggu |
 | 6 | 18–24 Jan | Submission | Video < 3 mnt, README, form Devpost terkirim | ⏳ Menunggu |
 | – | 25 Jan | Cadangan | Tidak ada pekerjaan baru | – |
@@ -92,14 +92,14 @@ semua test hijau; commit di branch fitur lalu merge ke `main`.
 
 Buat spec kedua: `/speckit-specify Improve DispatchLine call quality: latency, barge-in, voice selection, and error resilience.`
 Checklist:
-- [ ] Time to first token < ±1 detik (Gemini `gemini-3.5-flash-lite`, prompt ringkas, tool < 200 ms)
-- [ ] Kalimat pengisi singkat sebelum tool ("One moment, let me check the nearest unit for you…")
-- [ ] Interupsi (barge-in) di tengah jawaban terasa wajar; agent langsung menangkap koreksi lokasi tanpa mengulang kalimat yang dipotong
-- [ ] Ucapan tidak jelas / hening → agent bertanya ulang dengan tenang dan sopan
+- [ ] Time to first token < ±1 detik (Gemini `gemini-3.5-flash-lite`, prompt ringkas, tool < 200 ms) — kode: log `time to first token` + warn tool > 200 ms (`SLOW_TOOL_MS`); angka nyata menunggu Fase 2
+- [x] Kalimat pengisi singkat sebelum tool ("One moment, let me check the nearest unit for you…") — `AgentTool.filler`, otomatis bila model memanggil tool tanpa bicara
+- [x] Interupsi (barge-in) di tengah jawaban terasa wajar; agent langsung menangkap koreksi lokasi tanpa mengulang kalimat yang dipotong — riwayat dipangkas ke yang terdengar + aturan VOICE_RULES "jangan ulangi"
+- [x] Ucapan tidak jelas / hening → agent bertanya ulang dengan tenang dan sopan — `SILENCE_REPROMPT_MS` (default 15 dtk), maks `SILENCE_MAX_REPROMPTS` lalu pamit
 - [ ] Pilihan suara TTS (`CR_TTS_PROVIDER` / `CR_VOICE`) yang hangat & tenang untuk dispatcher `en-US`
-- [ ] LLM error/timeout → kalimat fallback aman, panggilan tidak putus
-- [ ] Handoff ke manusia (`HUMAN_FALLBACK_NUMBER`) untuk skenario cedera/darurat diuji
-- [ ] `/speckit-checklist` untuk review akhir
+- [x] LLM error/timeout → kalimat fallback aman, panggilan tidak putus — `LLM_TIMEOUT_MS` (default 8 dtk) memotong LLM macet → `FALLBACK_LINE`
+- [ ] Handoff ke manusia (`HUMAN_FALLBACK_NUMBER`) untuk skenario cedera/darurat diuji — tercakup test otomatis; uji nyata menunggu Fase 2
+- [x] `/speckit-checklist` untuk review akhir — spec + matriks uji: `specs/002-call-quality/`
 
 **Kriteria selesai:** 10 panggilan uji dengan skenario berbeda (termasuk memotong, diam, DTMF kode pos,
 eskalasi darurat) lolos; catat temuan di `specs/002-*/`.

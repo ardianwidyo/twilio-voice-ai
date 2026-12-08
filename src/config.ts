@@ -53,6 +53,13 @@ const EnvSchema = z.object({
   DISPATCH_STORE_PATH: z.string().optional(),
   /** Debounce window (ms) for buffering multi-digit DTMF entries (e.g. 5-digit ZIP codes). */
   DTMF_FLUSH_MS: z.coerce.number().int().min(0).default(1200),
+
+  /** Abort an LLM reply that produces no output for this long and speak a fallback line. 0 disables. */
+  LLM_TIMEOUT_MS: z.coerce.number().int().min(0).default(8000),
+  /** Reprompt a silent caller after this long (ms, after the agent finished speaking). 0 disables. */
+  SILENCE_REPROMPT_MS: z.coerce.number().int().min(0).default(15000),
+  /** Reprompts before hanging up on a silent caller. */
+  SILENCE_MAX_REPROMPTS: z.coerce.number().int().min(0).max(5).default(2),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema>;

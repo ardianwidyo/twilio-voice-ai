@@ -158,6 +158,9 @@ export async function buildServer({
       persona,
       tools,
       dtmfFlushMs: config.DTMF_FLUSH_MS,
+      llmTimeoutMs: config.LLM_TIMEOUT_MS,
+      silenceTimeoutMs: config.SILENCE_REPROMPT_MS,
+      maxSilenceReprompts: config.SILENCE_MAX_REPROMPTS,
       logger: req.log,
       send: (msg) => {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));

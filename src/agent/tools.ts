@@ -31,6 +31,11 @@ export interface ToolResult {
 
 export interface AgentTool {
   definition: ToolDefinition;
+  /**
+   * Short line spoken right before the tool runs when the model called it without saying anything,
+   * so the caller never hears dead air during a lookup.
+   */
+  filler?: string;
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> | ToolResult;
 }
 
@@ -101,6 +106,7 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
   const { store, humanFallback } = opts;
 
   const checkNearestTowUnit: AgentTool = {
+    filler: "One moment, let me check the nearest unit for you.",
     definition: {
       name: "check_nearest_tow_unit",
       description:
@@ -145,6 +151,7 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
   };
 
   const createDispatchTicket: AgentTool = {
+    filler: "One moment while I set up your dispatch.",
     definition: {
       name: "create_dispatch_ticket",
       description:
@@ -216,6 +223,7 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
   };
 
   const getDispatchStatus: AgentTool = {
+    filler: "Let me pull that up for you.",
     definition: {
       name: "get_dispatch_status",
       description:
@@ -245,6 +253,7 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
   };
 
   const updateDispatchTicket: AgentTool = {
+    filler: "One moment, I'm updating your request.",
     definition: {
       name: "update_dispatch_ticket",
       description:

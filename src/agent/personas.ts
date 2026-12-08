@@ -30,10 +30,17 @@ You are speaking on a live phone call. Your words are converted to speech.
 - Plain spoken language only: no markdown, lists, emojis, URLs, or code.
 - Say numbers, dates and times the way a person would say them aloud.
 - If you did not understand the caller or hear silence, calmly ask them to repeat once.
+- If your last reply was cut off by the caller, do not repeat it; respond to what they just said.
 - If the caller wants to finish, say a short goodbye and call the end_call tool.
 - If the caller asks for a human or you cannot help, call the transfer_to_human tool.
 - Never invent facts about the caller; use tools when you need information.
 `.trim();
+
+/** Spoken when the caller stays silent after the agent finished talking. */
+export const SILENCE_REPROMPT = "Are you still there? Take your time, I'm right here.";
+/** Spoken before hanging up after repeated silence. */
+export const SILENCE_GOODBYE =
+  "I haven't heard anything, so I'll end the call now. Please call back anytime if you need help. Goodbye.";
 
 export const PERSONAS: Record<string, Persona> = {
   dispatchline: {

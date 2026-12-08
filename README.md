@@ -14,6 +14,7 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com).
 - **Low-latency streaming**: streams LLM tokens straight to Twilio TTS (`time to first token` logged) with sub-10ms local fleet/ticket lookups.
 - **Natural barge-in & 5-digit DTMF ZIP entry**: interrupts stop immediately without repeating cut-off text; callers can type 5-digit US ZIP codes or single-digit confirmations on their phone keypad.
 - **Inbound status lookup & outbound ETA callbacks**: returning callers can check ticket status by ID or phone number, and judges/operators can trigger outbound ETA update calls (`POST /calls/outbound` with optional `ticketId`).
+- **No dead air, no dropped calls**: a short filler line ("One moment, let me check the nearest unit for you.") plays while a lookup runs; a stalled or failing LLM is cut off after `LLM_TIMEOUT_MS` and replaced with a calm fallback line; silent callers are gently reprompted (`SILENCE_REPROMPT_MS`) before a polite goodbye.
 - **Emergency human escalation**: reports of injuries, collisions, or unsafe traffic immediately advise 911 and hand off via `transfer_to_human` → `<Dial>`.
 - **Provider-neutral & secure by default**: switch LLM with one env var, `X-Twilio-Signature` validation, bearer-protected outbound endpoint, masked phone numbers in logs, and an offline Vitest test suite.
 
