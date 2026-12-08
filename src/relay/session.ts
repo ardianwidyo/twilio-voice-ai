@@ -1,4 +1,4 @@
-import type { AgentTool, ToolContext, ToolEffect } from "../agent/tools.js";
+import type { AgentTool, ToolContext, ToolEffect, ToolResult } from "../agent/tools.js";
 import {
   buildSystemPrompt,
   SILENCE_GOODBYE,
@@ -46,6 +46,11 @@ export const SLOW_TOOL_MS = 200;
 interface TurnTiming {
   started: number;
   firstTokenLogged: boolean;
+}
+
+interface ToolRun {
+  call: ToolCall;
+  result: ToolResult;
 }
 
 type RoundResult =
@@ -304,12 +309,18 @@ export class CallSession {
       }
 
       const { calls } = result;
-      const text = result.text || (spokenThisTurn ? "" : this.speakFiller(calls));
+      // Tools run first (they are local and fast) so a refused call gets no "One moment…" filler;
+      // the filler still covers the real wait, the model's next round.
+      const runs = calls.length ? await this.runTools(calls, toolCtx) : [];
+      const text = result.text || (spokenThisTurn ? "" : this.speakFiller(runs));
       this.pushAssistant(text, calls);
+      for (const { call, result: toolResult } of runs) {
+        this.history.push({ role: "tool", toolCallId: call.id, name: call.name, content: toolResult.output });
+      }
       spokenThisTurn = joinSpoken(spokenThisTurn, text);
 
       if (calls.length === 0) break;
-      effect ??= await this.runTools(calls, toolCtx);
+      effect ??= runs.find((r) => r.result.effect)?.result.effect;
 
       // end_call / transfer: don't ask the model to talk again, just finish the call.
       if (effect) break;
@@ -398,39 +409,40 @@ export class CallSession {
   }
 
   /** Speak the filler of the first called tool that has one; returns what was spoken. */
-  private speakFiller(calls: ToolCall[]): string {
-    const filler = calls
-      .map((c) => this.opts.tools.find((t) => t.definition.name === c.name)?.filler)
+  /** Speak the filler of the first tool that ran successfully and has one; returns what was spoken. */
+  private speakFiller(runs: ToolRun[]): string {
+    const filler = runs
+      .filter((r) => !r.result.rejected)
+      .map((r) => this.opts.tools.find((t) => t.definition.name === r.call.name)?.filler)
       .find((f): f is string => Boolean(f));
     if (!filler) return "";
     this.opts.send({ type: "text", token: filler, last: true });
     return filler;
   }
 
-  /** Run the tools in order, append their results to history, and return the first effect. */
-  private async runTools(calls: ToolCall[], ctx: ToolContext): Promise<ToolEffect | undefined> {
-    let effect: ToolEffect | undefined;
+  /** Run the tools in order and return their results (the caller appends them to history). */
+  private async runTools(calls: ToolCall[], ctx: ToolContext): Promise<ToolRun[]> {
+    const runs: ToolRun[] = [];
     for (const call of calls) {
       const started = Date.now();
       const result = await this.runTool(call, ctx);
-      effect ??= result.effect;
       const ms = Date.now() - started;
-      const log = { callSid: this.callSid, tool: call.name, args: call.args, ms };
+      const log = { callSid: this.callSid, tool: call.name, args: call.args, ms, rejected: Boolean(result.rejected) };
       if (ms > SLOW_TOOL_MS) this.opts.logger.warn(log, "slow tool");
       else this.opts.logger.info(log, "tool called");
-      this.history.push({ role: "tool", toolCallId: call.id, name: call.name, content: result.output });
+      runs.push({ call, result });
     }
-    return effect;
+    return runs;
   }
 
-  private async runTool(call: ToolCall, ctx: ToolContext): Promise<{ output: string; effect?: ToolEffect }> {
+  private async runTool(call: ToolCall, ctx: ToolContext): Promise<ToolResult> {
     const tool = this.opts.tools.find((t) => t.definition.name === call.name);
-    if (!tool) return { output: `Unknown tool "${call.name}".` };
+    if (!tool) return { output: `Unknown tool "${call.name}".`, rejected: true };
     try {
       return await tool.run(call.args, ctx);
     } catch (err) {
       this.opts.logger.error({ callSid: this.callSid, err, tool: call.name }, "tool failed");
-      return { output: `Tool "${call.name}" failed.` };
+      return { output: `Tool "${call.name}" failed.`, rejected: true };
     }
   }
 

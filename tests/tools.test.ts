@@ -27,6 +27,7 @@ describe("dispatch tools refuse ZIP codes the caller never gave", () => {
       ctx("My red Honda Civic has a dead battery on Oak Avenue."),
     );
     expect(result.output).toContain("caller has not given ZIP code 90210");
+    expect(result.rejected).toBe(true);
   });
 
   it("check_nearest_tow_unit works with a ZIP the caller typed", async () => {
@@ -35,6 +36,7 @@ describe("dispatch tools refuse ZIP codes the caller never gave", () => {
       ctx('[The caller entered keypad digits "60614"]'),
     );
     expect(result.output).toContain("Nearest match in ZIP 60614");
+    expect(result.rejected).toBeUndefined();
   });
 
   it("create_dispatch_ticket does not create a ticket for an invented ZIP", async () => {

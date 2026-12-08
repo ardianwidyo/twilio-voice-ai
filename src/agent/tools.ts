@@ -30,6 +30,13 @@ export interface ToolResult {
   /** Fed back to the LLM as the tool result. */
   output: string;
   effect?: ToolEffect;
+  /** The tool refused the request (missing or invented detail); the model must ask the caller first. */
+  rejected?: boolean;
+}
+
+/** A refusal: no filler line is spoken for it, so the agent goes straight to its question. */
+function rejected(output: string): ToolResult {
+  return { output, rejected: true };
 }
 
 export interface AgentTool {
@@ -131,11 +138,11 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
       const zipCode = str(args.zipCode) ?? "";
       const serviceType = str(args.serviceType) ?? "";
       const zipError = zipProblem(zipCode, ctx);
-      if (zipError) return { output: zipError };
+      if (zipError) return rejected(zipError);
       if (!isServiceType(serviceType)) {
-        return {
-          output: `Unsupported service type "${serviceType}". Supported types: ${SERVICE_TYPES.join(", ")}.`,
-        };
+        return rejected(
+          `Unsupported service type "${serviceType}". Supported types: ${SERVICE_TYPES.join(", ")}.`,
+        );
       }
       const match = findNearestUnit(zipCode, serviceType);
       const unitLabel = formatUnitType(match.unitType);
@@ -181,18 +188,17 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
       const allowDuplicate = args.allowDuplicate === true;
 
       if (!callerSafe) {
-        return {
-          output:
-            "Caller safety is not confirmed yet. Confirm everyone is safe away from traffic first, or call transfer_to_human if they are in danger.",
-        };
+        return rejected(
+          "Caller safety is not confirmed yet. Confirm everyone is safe away from traffic first, or call transfer_to_human if they are in danger.",
+        );
       }
       const zipError = zipProblem(zipCode, ctx);
-      if (zipError) return { output: zipError };
+      if (zipError) return rejected(zipError);
       if (!isServiceType(serviceType)) {
-        return { output: `Unsupported service type "${serviceType}".` };
+        return rejected(`Unsupported service type "${serviceType}".`);
       }
       if (!location || !vehicleDescription) {
-        return { output: "Missing location or vehicle description. Ask the caller for the missing detail." };
+        return rejected("Missing location or vehicle description. Ask the caller for the missing detail.");
       }
 
       const result = store.createTicket({
@@ -275,16 +281,16 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
       const rawService = str(args.serviceType);
 
       const zipError = zipCode ? zipProblem(zipCode, ctx) : undefined;
-      if (zipError) return { output: zipError };
+      if (zipError) return rejected(zipError);
       let serviceType: ServiceType | undefined;
       if (rawService) {
-        if (!isServiceType(rawService)) return { output: `Unsupported service type "${rawService}".` };
+        if (!isServiceType(rawService)) return rejected(`Unsupported service type "${rawService}".`);
         serviceType = rawService;
       }
 
       const updated = store.updateTicket(ticketId, { location, zipCode, serviceType });
       if (!updated) {
-        return { output: `Ticket "${ticketId}" was not found.` };
+        return rejected(`Ticket "${ticketId}" was not found.`);
       }
       const unitLabel = formatUnitType(updated.assignedUnitType);
       return {

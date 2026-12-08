@@ -68,6 +68,18 @@ describe("Call quality: filler lines (US1)", () => {
     expect(out.spoken()).toBe("Checking now.Found one.");
   });
 
+  it("skips the filler when the tool rejects the call (e.g. a ZIP the caller never gave)", async () => {
+    const provider = new ScriptedProvider([
+      [{ type: "tool_call", call: { id: "c1", name: "check_nearest_tow_unit", args: { zipCode: "90210", serviceType: "dead_battery" } } }],
+      [{ type: "text", text: "What's your ZIP code?" }],
+    ]);
+    const { session, out } = makeSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "dead battery on Oak Avenue", last: true });
+
+    expect(out.spoken()).toBe("What's your ZIP code?");
+  });
+
   it("does not add a filler for end_call", async () => {
     const provider = new ScriptedProvider([
       [{ type: "tool_call", call: { id: "e1", name: "end_call", args: {} } }],

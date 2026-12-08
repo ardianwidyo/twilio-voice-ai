@@ -53,6 +53,7 @@ First run (before fixes): 4/6. Found and fixed:
 | A stall timeout surfaced as `llm error` because the SDK throws on abort | Logged as `llm timed out` |
 | `gemini-2.5-flash-lite` returns 404 for new users; `gemini-3.5-flash`/`3.6-flash` have ~5 RPM free | Backups: `gemini-3.1-flash-lite` (verified on P1), then `gemini-3.5-flash` |
 
-After fixes: **6/6 passed**. Time to first token 0.4–2.1 s per turn. Remaining nit: when the model
+After fixes: **6/6 passed**. Time to first token 0.4–2.1 s per turn. A last nit (fixed): when the model
 tries a lookup without a ZIP, the caller hears the filler "One moment, let me check…" right before
-the agent asks for the ZIP.
+the agent asks for the ZIP. Tools now run before the filler, and a refused call (`ToolResult.rejected`)
+gets no filler, so the agent goes straight to its question.

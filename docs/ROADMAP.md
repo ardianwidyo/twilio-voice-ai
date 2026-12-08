@@ -93,7 +93,7 @@ semua test hijau; commit di branch fitur lalu merge ke `main`.
 Buat spec kedua: `/speckit-specify Improve DispatchLine call quality: latency, barge-in, voice selection, and error resilience.`
 Checklist:
 - [ ] Time to first token < ±1 detik (Gemini `gemini-3.5-flash-lite`, prompt ringkas, tool < 200 ms) — kode: log `time to first token` + warn tool > 200 ms (`SLOW_TOOL_MS`); angka nyata menunggu Fase 2
-- [x] Kalimat pengisi singkat sebelum tool ("One moment, let me check the nearest unit for you…") — `AgentTool.filler`, otomatis bila model memanggil tool tanpa bicara
+- [x] Kalimat pengisi singkat sebelum tool ("One moment, let me check the nearest unit for you…") — `AgentTool.filler`, otomatis bila model memanggil tool tanpa bicara; tidak diucapkan bila tool menolak (mis. ZIP belum diberikan)
 - [x] Interupsi (barge-in) di tengah jawaban terasa wajar; agent langsung menangkap koreksi lokasi tanpa mengulang kalimat yang dipotong — riwayat dipangkas ke yang terdengar + aturan VOICE_RULES "jangan ulangi"
 - [x] Ucapan tidak jelas / hening → agent bertanya ulang dengan tenang dan sopan — `SILENCE_REPROMPT_MS` (default 15 dtk), maks `SILENCE_MAX_REPROMPTS` lalu pamit
 - [ ] Pilihan suara TTS (`CR_TTS_PROVIDER` / `CR_VOICE`) yang hangat & tenang untuk dispatcher `en-US`
