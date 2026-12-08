@@ -19,7 +19,7 @@ sebelum kriteria selesai terpenuhi, kecuali fase yang ditandai *paralel*.
 | 3 | 11 Des–3 Jan | Fitur inti | Persona DispatchLine + tools dispatch nyata + test | 🔄 Kode & test siap (tinggal uji panggilan nyata) |
 | 4 | 4–12 Jan | Kualitas percakapan | Latensi < 1 dtk, barge-in, DTMF, error fallback mulus | 🔄 Kode & test siap (tinggal 10 panggilan uji nyata) |
 | 5 | 13–17 Jan | Deploy | Cloud Run 24/7 siap ditelepon juri | 🔄 Skrip siap (tinggal jalankan dengan akun GCP + Twilio) |
-| 6 | 18–24 Jan | Submission | Video < 3 mnt, README, form Devpost terkirim | ⏳ Menunggu |
+| 6 | 18–24 Jan | Submission | Video < 3 mnt, README, form Devpost terkirim | 🔄 Repo & README siap (tinggal nomor, video, form Devpost) |
 | – | 25 Jan | Cadangan | Tidak ada pekerjaan baru | – |
 
 ---
@@ -117,10 +117,10 @@ Langkah:
 
 ## Fase 6 — Submission (18–24 Jan)
 Checklist (lihat juga `docs/hackathon-brief.md`):
-- [ ] Repo GitHub **public**, LICENSE MIT terdeteksi di panel *About*
-- [ ] README: deskripsi DispatchLine, fitur, nomor telepon, diagram arsitektur, cara setup, cara memicu outbound call
-- [ ] Penjelasan apa yang dibangun selama periode lomba
-- [ ] Video demo < 3 menit di YouTube (public), memperlihatkan panggilan nyata DispatchLine (inbound + barge-in + DTMF + outbound callback), tanpa musik berhak cipta
+- [x] Repo GitHub **public**, LICENSE MIT terdeteksi di panel *About* — sudah public, MIT terdeteksi GitHub
+- [ ] README: deskripsi DispatchLine, fitur, nomor telepon, diagram arsitektur, cara setup, cara memicu outbound call — ✅ semua bagian ada termasuk "Try it (for judges)"; **tinggal isi nomor telepon & URL layanan**
+- [x] Penjelasan apa yang dibangun selama periode lomba — README "Built during the submission period"
+- [ ] Video demo < 3 menit di YouTube (public), memperlihatkan panggilan nyata DispatchLine (inbound + barge-in + DTMF + outbound callback), tanpa musik berhak cipta — naskah: `docs/demo-video-script.md`
 - [ ] Form Devpost: deskripsi, link repo, link video, nomor telepon, Track 1
 - [ ] Kirim paling lambat **24 Jan** (buffer 1 hari)
 

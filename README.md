@@ -8,6 +8,23 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com).
 
 > 📞 **Call DispatchLine:** `+X XXX XXX XXXX` *(fill in before submitting)*
 
+## Try it (for judges)
+
+1. **Call the number above** and pretend you're stranded: *"I have a flat tire on I-95 near exit 42."*
+   Things worth trying:
+   - Type your 5-digit ZIP code on the keypad instead of saying it (e.g. `94107`).
+   - Interrupt the agent mid-sentence to correct your location — it adopts the correction without repeating itself.
+   - Stay silent for a while — it checks whether you're still there.
+   - Say someone is injured (or press `9`) — it advises 911 and hands off to a human right away.
+   - Call back and ask *"What's the status of my ticket?"* — it finds your ticket by your phone number.
+2. **Get an outbound ETA callback on your own phone** (token provided in the submission notes):
+
+   ```bash
+   curl -X POST "https://<service-url>/calls/outbound" \
+     -H "Authorization: Bearer <OUTBOUND_CALL_TOKEN>" -H "Content-Type: application/json" \
+     -d '{"to":"+1XXXXXXXXXX"}'
+   ```
+
 ## Features
 
 - **Safety-first roadside triage (`en-US`)**: verifies caller safety first, handles flat tire, dead battery, mechanical breakdown, out of fuel, and lockout requests, and dispatches the nearest matching unit (`DL-XXXX` ticket ID + ETA).
@@ -122,6 +139,22 @@ deploys with Gemini + the DispatchLine persona, then sets `PUBLIC_BASE_URL` to t
 This repo uses [GitHub Spec Kit](https://github.com/github/spec-kit) for spec-driven development
 (`/speckit-specify`, `/speckit-plan`, `/speckit-tasks`, `/speckit-implement`). Project principles
 are in `.specify/memory/constitution.md`; hackathon rules summary in `docs/hackathon-brief.md`.
+
+## Built during the submission period
+
+Every commit in this repository was made after the submission period opened (1 Dec 2026); see
+`git log`. In order:
+
+1. **Foundation** — ConversationRelay WebSocket server, streaming token relay, barge-in and DTMF
+   handling, provider-neutral LLM layer with Claude / Gemini / DeepSeek / OpenAI adapters, simulator.
+2. **DispatchLine (spec `001-dispatchline`)** — roadside persona with safety-first triage,
+   deterministic fleet matching, dispatch ticket store, status lookup, outbound ETA callbacks,
+   emergency human escalation, 5-digit DTMF ZIP buffering.
+3. **Gemini hardening** — preserves Gemini `thoughtSignature` on tool calls; closing line fallback.
+4. **Call quality (spec `002-call-quality`)** — filler lines during lookups, LLM stall timeout with
+   spoken fallback, silence reprompts and polite hang-up, tool latency budget logging.
+5. **Deploy tooling** — one-command Cloud Run deploy with Secret Manager, Twilio webhook setup,
+   startup configuration warnings.
 
 ## License
 
