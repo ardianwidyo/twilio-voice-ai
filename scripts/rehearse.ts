@@ -12,6 +12,7 @@ import { PERSONAS } from "../src/agent/personas.js";
 import { dispatchTools } from "../src/agent/tools.js";
 import { loadConfig } from "../src/config.js";
 import { DispatchStore } from "../src/dispatch/store.js";
+import { fallbackReason } from "../src/llm/fallback.js";
 import { createProvider } from "../src/llm/index.js";
 import type { OutboundMessage } from "../src/relay/protocol.js";
 import { CallSession, type Logger } from "../src/relay/session.js";
@@ -27,7 +28,7 @@ interface TurnLog {
 
 const config = loadConfig();
 const provider = createProvider(config, {
-  onFallback: (from, to) => console.log(`    (out of capacity on ${from}, switched to ${to})`),
+  onFallback: (from, to, err) => console.log(`    (${fallbackReason(err)} on ${from}, switched to ${to})`),
 });
 const store = new DispatchStore(); // shared so a later scenario can look up an earlier ticket
 const filter = process.argv[2]?.toLowerCase();

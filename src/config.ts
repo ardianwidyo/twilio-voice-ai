@@ -35,6 +35,7 @@ const EnvSchema = z.object({
     .string()
     .default("")
     .transform((v) => v.split(",").map((m) => m.trim()).filter(Boolean)),
+  LLM_FALLBACK_AFTER_MS: z.coerce.number().int().min(0).default(4000),
   LLM_MAX_TOKENS: z.coerce.number().int().positive().default(400),
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0.6),
 
@@ -106,6 +107,9 @@ export function configWarnings(config: AppConfig): string[] {
   }
   if (config.AGENT_PERSONA === "dispatchline" && !config.HUMAN_FALLBACK_NUMBER) {
     warnings.push("HUMAN_FALLBACK_NUMBER is not set: emergencies get 911 advice but cannot be transferred to a person.");
+  }
+  if (config.LLM_FALLBACK_MODELS.length > 0 && config.LLM_TIMEOUT_MS > 0 && config.LLM_FALLBACK_AFTER_MS >= config.LLM_TIMEOUT_MS) {
+    warnings.push("LLM_FALLBACK_AFTER_MS is not below LLM_TIMEOUT_MS: a stalled model times out before a backup model is tried.");
   }
   return warnings;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FallbackProvider, isCapacityError } from "../src/llm/fallback.js";
+import { FallbackProvider, StallError, fallbackReason, isCapacityError } from "../src/llm/fallback.js";
 import type { ChatRequest, LlmProvider, StreamEvent } from "../src/llm/types.js";
 import { createProvider } from "../src/llm/index.js";
 import { ScriptedProvider, testConfig } from "./helpers.js";
@@ -162,5 +162,111 @@ describe("FallbackProvider cooldown", () => {
     await expect(collect(provider)).rejects.toThrow("backup quota");
     primary.failing = false;
     expect(await collect(provider)).toEqual([{ type: "text", text: "primary" }]);
+  });
+});
+
+describe("FallbackProvider stall hedge", () => {
+  /** Provider that waits `delayMs` before its first event (or forever) and records whether it was aborted. */
+  class SlowProvider implements LlmProvider {
+    readonly name = "slow";
+    calls = 0;
+    aborted = false;
+    constructor(readonly model: string, private delayMs = Infinity) {}
+    async *stream(req: ChatRequest): AsyncIterable<StreamEvent> {
+      this.calls++;
+      await new Promise<void>((resolve, reject) => {
+        const timer = Number.isFinite(this.delayMs) ? setTimeout(resolve, this.delayMs) : undefined;
+        req.signal.addEventListener("abort", () => {
+          this.aborted = true;
+          clearTimeout(timer);
+          reject(new Error("aborted"));
+        });
+      });
+      yield { type: "text", text: this.model };
+      yield { type: "done" };
+    }
+  }
+
+  it("switches to the next model when the first sends nothing within the stall limit", async () => {
+    const switches: string[] = [];
+    const primary = new SlowProvider("primary");
+    const backup = new ScriptedProvider([[{ type: "text", text: "from backup" }]]);
+    const provider = new FallbackProvider([primary, backup], {
+      stallMs: 20,
+      onFallback: (from, to) => switches.push(`${from}->${to}`),
+    });
+
+    const events = await collect(provider);
+
+    expect(events).toContainEqual({ type: "text", text: "from backup" });
+    expect(primary.aborted).toBe(true);
+    expect(switches).toEqual(["primary->scripted"]);
+  });
+
+  it("keeps the first model when it answers within the stall limit", async () => {
+    const primary = new SlowProvider("primary", 5);
+    const backup = new ScriptedProvider([[{ type: "text", text: "unused" }]]);
+    const events = await collect(new FallbackProvider([primary, backup], { stallMs: 200 }));
+    expect(events).toEqual([{ type: "text", text: "primary" }, { type: "done" }]);
+    expect(backup.requests).toHaveLength(0);
+  });
+
+  it("keeps the first model running and uses it when it answers before the backup", async () => {
+    const primary = new SlowProvider("primary", 40);
+    const backup = new SlowProvider("backup", 200);
+    const events = await collect(new FallbackProvider([primary, backup], { stallMs: 20 }));
+    expect(events).toEqual([{ type: "text", text: "primary" }, { type: "done" }]);
+    expect(backup.calls).toBe(1);
+    expect(backup.aborted).toBe(true);
+    expect(primary.aborted).toBe(false);
+  });
+
+  it("tries the next model when a hedged backup is out of capacity", async () => {
+    const primary = new SlowProvider("primary");
+    const busy = new FailingProvider("busy", new RateLimitError("quota"));
+    const third = new SlowProvider("third", 5);
+    const events = await collect(new FallbackProvider([primary, busy, third], { stallMs: 20 }));
+    expect(events).toContainEqual({ type: "text", text: "third" });
+  });
+
+  it("gives the last model all the time it needs", async () => {
+    const primary = new SlowProvider("primary");
+    const last = new SlowProvider("last", 60);
+    const events = await collect(new FallbackProvider([primary, last], { stallMs: 20 }));
+    expect(events).toContainEqual({ type: "text", text: "last" });
+    expect(last.aborted).toBe(false);
+  });
+
+  it("skips a stalled model on the next request while it cools down", async () => {
+    const primary = new SlowProvider("primary");
+    const backup = new ScriptedProvider([[{ type: "text", text: "a" }], [{ type: "text", text: "b" }]]);
+    const provider = new FallbackProvider([primary, backup], { stallMs: 20 });
+    await collect(provider);
+    await collect(provider);
+    expect(primary.calls).toBe(1);
+  });
+
+  it("does not switch when the caller's request is aborted", async () => {
+    const controller = new AbortController();
+    const primary = new SlowProvider("primary");
+    const backup = new ScriptedProvider([[{ type: "text", text: "unused" }]]);
+    const pending = collect(new FallbackProvider([primary, backup], { stallMs: 1000 }), request(controller.signal));
+    controller.abort();
+    await expect(pending).rejects.toThrow("aborted");
+    expect(backup.requests).toHaveLength(0);
+  });
+});
+
+describe("LLM_FALLBACK_AFTER_MS", () => {
+  it("defaults to 4000 ms and can be turned off with 0", () => {
+    expect(testConfig().LLM_FALLBACK_AFTER_MS).toBe(4000);
+    expect(testConfig({ LLM_FALLBACK_AFTER_MS: "0" }).LLM_FALLBACK_AFTER_MS).toBe(0);
+  });
+});
+
+describe("fallbackReason", () => {
+  it("names stalls and capacity errors for the logs", () => {
+    expect(fallbackReason(new StallError("m", 10))).toBe("stalled");
+    expect(fallbackReason(new RateLimitError("quota"))).toBe("out of capacity");
   });
 });

@@ -69,3 +69,25 @@ Rehearsal runs showed two unsafe behaviours on injury calls with the real model:
 
 Rehearsal also checks spoken content now (`expectSpoken`): both emergency scenarios must mention 911.
 After the fix: both emergency scenarios passed 4/4 runs, 911 advice present every time.
+
+## Stalled model: race a backup (`LLM_FALLBACK_AFTER_MS`)
+
+Free-tier Gemini sometimes sends nothing for 8–15 s, and the caller hears the fallback line.
+`FallbackProvider` now starts the next model when the running one has been silent for
+`LLM_FALLBACK_AFTER_MS` (default 4000), keeps both running, uses whichever answers first and
+cancels the other.
+
+**2026-12-08, same day, slow free tier (first tokens 2–13 s on every model):**
+
+| Variant | Run 1 | Run 2 | Total |
+|---|---|---|---|
+| First try: cut the stalled model off at 4 s, then switch | 2/6 | – | 2/6 |
+| No stall handling (`LLM_FALLBACK_AFTER_MS=0`) | 4/6 | 5/6 | 9/12 |
+| Race the backup (shipped) | 4/6 | 6/6 | 10/12 |
+
+Cutting the model off was worse: on a slow day it threw away answers that would have come at about
+5 s, and the backup started from zero with only 4 s left before `LLM_TIMEOUT_MS`. Racing can never
+be slower than waiting. The gain is small and the sample is tiny, so it is a safety net, not a fix
+for the free tier. Every remaining failure was a timeout where all models were slower than 8 s, or
+a model-behaviour miss. Cost: a slow turn uses two requests, which counts against the per-model
+free quota.

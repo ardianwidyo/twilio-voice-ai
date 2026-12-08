@@ -6,7 +6,7 @@ import { MockProvider } from "./mock.js";
 import { OpenAICompatibleProvider } from "./openai-compatible.js";
 import type { LlmProvider } from "./types.js";
 
-/** The configured provider, wrapped with rate-limit fallbacks when LLM_FALLBACK_MODELS is set. */
+/** The configured provider, wrapped with rate-limit and stall fallbacks when LLM_FALLBACK_MODELS is set. */
 export function createProvider(
   config: AppConfig,
   opts: { onFallback?: (from: string, to: string, err: unknown) => void } = {},
@@ -14,7 +14,10 @@ export function createProvider(
   const primary = providerFor(config, modelFor(config));
   if (config.LLM_PROVIDER === "mock" || config.LLM_FALLBACK_MODELS.length === 0) return primary;
   const backups = config.LLM_FALLBACK_MODELS.map((model) => providerFor(config, model));
-  return new FallbackProvider([primary, ...backups], { onFallback: opts.onFallback });
+  return new FallbackProvider([primary, ...backups], {
+    onFallback: opts.onFallback,
+    stallMs: config.LLM_FALLBACK_AFTER_MS,
+  });
 }
 
 function providerFor(config: AppConfig, model: string): LlmProvider {

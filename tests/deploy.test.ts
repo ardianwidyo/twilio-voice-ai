@@ -28,6 +28,16 @@ describe("configWarnings", () => {
     const config = testConfig({ AGENT_PERSONA: "dispatchline" });
     expect(configWarnings(config).join(" ")).toContain("HUMAN_FALLBACK_NUMBER");
   });
+
+  it("warns when the backup-model stall limit is not below the LLM timeout", () => {
+    const config = testConfig({ LLM_FALLBACK_MODELS: "backup", LLM_FALLBACK_AFTER_MS: "8000", LLM_TIMEOUT_MS: "8000" });
+    expect(configWarnings(config).join(" ")).toContain("LLM_FALLBACK_AFTER_MS");
+  });
+
+  it("does not warn about the stall limit when no backup models are set", () => {
+    const config = testConfig({ LLM_FALLBACK_AFTER_MS: "9000", LLM_TIMEOUT_MS: "8000" });
+    expect(configWarnings(config).join(" ")).not.toContain("LLM_FALLBACK_AFTER_MS");
+  });
 });
 
 describe("pointNumberAtServer", () => {
