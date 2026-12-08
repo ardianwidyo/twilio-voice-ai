@@ -61,8 +61,8 @@ Langkah:
 (23 Des–4 Jan tidak diproses).
 
 Langkah:
-1. Daftar Twilio dan **isi form promo code $25** (https://forms.gle/ovVrkQKSnznaJCSC8) — target
-   ≤ 15 Des.
+1. ✅ Daftar Twilio dan **isi form promo code $25** (https://forms.gle/ovVrkQKSnznaJCSC8) — terkirim
+   8 Des 2026. Tunggu email dari credits@devpost.com (cek spam; ≤ 3 hari kerja), lalu verifikasi identitas (Didit).
 2. Upgrade akun, redeem promo code (Billing → Add Funds → Promo Code); pastikan ConversationRelay aktif.
 3. Pasang `ngrok` (belum terdeteksi di PATH), beli nomor voice AS, jalankan `ngrok http 8080`, isi `.env`
    (`LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, `CR_LANGUAGE=en-US`, kredensial Twilio), set webhook `POST <URL>/voice`.
