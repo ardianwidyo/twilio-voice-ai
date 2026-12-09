@@ -1,3 +1,4 @@
+import { remainingEtaMinutes } from "../dispatch/eta.js";
 import { formatUnitType, type DispatchTicket } from "../dispatch/types.js";
 
 /**
@@ -94,12 +95,22 @@ export function buildOutboundGreeting(ticket?: DispatchTicket): string {
   }
   const spokenId = speakTicketId(ticket.ticketId);
   const unitLabel = formatUnitType(ticket.assignedUnitType);
-  const eta = Math.max(3, Math.min(ticket.etaMinutes, 8));
+  const eta = remainingEtaMinutes(ticket);
   return (
     `Hi, this is DispatchLine calling with a quick update on ticket ${spokenId}. ` +
     `Your ${unitLabel} with ${ticket.driverName} is now about ${eta} minutes away from ${ticket.location}. ` +
     "Are you still in the same spot?"
   );
+}
+
+/** ConversationRelay custom parameters for an outbound ETA callback call (read back in the setup message). */
+export function outboundCallbackParameters(ticket?: DispatchTicket, requestedTicketId?: string): Record<string, string> {
+  const ticketId = ticket?.ticketId ?? requestedTicketId;
+  return {
+    mode: "outbound_callback",
+    greeting: buildOutboundGreeting(ticket),
+    ...(ticketId ? { ticketId } : {}),
+  };
 }
 
 export function speakTicketId(ticketId: string): string {

@@ -36,6 +36,8 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com).
 - **No dead air, no dropped calls**: a short filler line ("One moment, let me check the nearest unit for you.") plays while a lookup runs; a stalled or failing LLM is cut off after `LLM_TIMEOUT_MS` and replaced with a calm fallback line; silent callers are gently reprompted (`SILENCE_REPROMPT_MS`) before a polite goodbye.
 - **Never dispatches to an invented location**: dispatch tools only accept a ZIP code the caller actually said or typed (digits, digit words like "nine four one oh seven", or keypad entry). If the model guesses one, the tool tells it to ask instead.
 - **Survives free-tier rate limits and slowdowns**: list backup models in `LLM_FALLBACK_MODELS`. When the main model returns 429/503 before speaking, the next model answers at once. When it has said nothing after `LLM_FALLBACK_AFTER_MS` (4 s), a backup model is started alongside it and whichever answers first is used, so a slow moment never costs more than waiting. Busy or slower models sit out a short cooldown.
+- **Says goodbye, then actually hangs up**: if the agent says goodbye without ending the call, the session reminds it to, so the caller never hears "Are you still there?" after a farewell.
+- **One ETA per call**: the callback greeting, status lookup and updates all speak the same remaining ETA (estimate minus time elapsed), never two different numbers.
 - **Emergency human escalation, guaranteed**: reports of injuries, collisions, or unsafe traffic (or pressing `9`) hand off via `transfer_to_human` → `<Dial>`. The 911 advice is enforced in code, not left to the model: every emergency transfer includes it, and if the agent promises a transfer without calling the tool, it is reminded to do so.
 - **One-click callback for judges**: `GET /try` is a small page where a judge enters their number and the access code and DispatchLine calls them. Outbound calls are capped (`OUTBOUND_CALLS_PER_HOUR`, default 10) so a leaked code cannot drain Twilio credit.
 - **Provider-neutral & secure by default**: switch LLM with one env var, `X-Twilio-Signature` validation, bearer-protected outbound endpoint, masked phone numbers in logs, and an offline Vitest test suite.
@@ -97,9 +99,9 @@ npm run simulate              # terminal 2 — type as the caller; /int interrup
 npm test
 ```
 
-Rehearse the demo against the real LLM from `.env` (no Twilio needed). It plays six scripted calls
-(happy path, status lookup, keypad ZIP + barge-in correction, injury, keypad 9, unclear speech) and
-checks which tools the model calls:
+Rehearse the demo against the real LLM from `.env` (no Twilio needed). It plays eight scripted calls
+(happy path, status lookup, keypad ZIP + barge-in correction, injury, keypad 9, two outbound ETA
+callbacks, unclear speech) and checks which tools the model calls and what it says:
 
 ```bash
 npm run rehearse                # all scenarios, ~20 s apart to respect free-tier quotas
@@ -179,6 +181,8 @@ Every commit in this repository was made after the submission period opened (1 D
    guaranteed 911 advice and real transfers on emergencies, backup model raced against a stalled one.
 7. **Judge access** — `/try` callback page with an hourly call cap, architecture diagram
    (`docs/architecture.svg`), Devpost submission text (`docs/devpost-submission.md`).
+8. **Outbound callback rehearsal** — two callback scenarios; fixes: one consistent remaining ETA,
+   a spoken goodbye always ends the call, the ticket's own ZIP is accepted on updates.
 
 ## License
 

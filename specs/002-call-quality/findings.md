@@ -91,3 +91,18 @@ be slower than waiting. The gain is small and the sample is tiny, so it is a saf
 for the free tier. Every remaining failure was a timeout where all models were slower than 8 s, or
 a model-behaviour miss. Cost: a slow turn uses two requests, which counts against the per-model
 free quota.
+
+## Outbound ETA callback rehearsal
+
+**2026-12-09.** Two new scenarios start the call the way `POST /calls/outbound` does (a ticket
+exists, `mode=outbound_callback`, ETA greeting): the caller asks who is coming and how long, or says
+they have moved. Rehearsal found three problems on the outbound path:
+
+| Finding (real Gemini) | Fix |
+|---|---|
+| The greeting said "about **8** minutes away" (ETA was capped at 3–8 for the demo) while the status tool said "about **20** minutes" a moment later | One `remainingEtaMinutes()` (estimate minus time since it was made, at least 1) for the greeting, status lookup, duplicate notice and update result. The countdown only restarts when the unit is re-matched |
+| The agent said "Goodbye!" without calling `end_call`, leaving the line open for silence reprompts (also seen once on the inbound happy path) | Same safety net as the promised transfer: a spoken goodbye without `end_call` (and not a question) makes the session remind the model once |
+| On "same ZIP code" the model guessed a ZIP for `update_dispatch_ticket`; the guard refused it, and then also refused the ticket's own ZIP, so the location change was never saved even though the agent said it was | The ZIP already on the ticket is accepted. The rehearsal now counts only accepted tool calls and marks refused ones, so this cannot pass silently again |
+
+After the fixes: **8/8** scenarios passed, ETA consistent ("about 20 minutes") across the callback.
+Reminder recoveries are shown as `recovered:` in the rehearsal output instead of failures.

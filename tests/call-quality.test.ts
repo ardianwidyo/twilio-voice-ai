@@ -293,3 +293,39 @@ describe("Call quality: a promised transfer actually happens", () => {
     expect(provider.requests).toHaveLength(1);
   });
 });
+
+describe("Call quality: a spoken goodbye actually ends the call", () => {
+  const endCall: StreamEvent = { type: "tool_call", call: { id: "e1", name: "end_call", args: { reason: "caller done" } } };
+
+  it("reminds the model once when it says goodbye but does not call end_call", async () => {
+    const provider = new ScriptedProvider([[{ type: "text", text: "Goodbye!" }], [endCall]]);
+    const { session, out } = makeSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "Thanks, bye.", last: true });
+
+    expect(provider.requests).toHaveLength(2);
+    const reminder = provider.requests[1]!.messages.at(-1);
+    expect(reminder?.role === "user" && reminder.content).toContain("end_call");
+    expect(session.isEnded).toBe(true);
+    expect(out.spoken()).toBe("Goodbye!");
+  });
+
+  it("also catches a goodbye followed by a parting wish", async () => {
+    const provider = new ScriptedProvider([[{ type: "text", text: "Goodbye, and stay safe out there." }], [endCall]]);
+    const { session } = makeSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "that's all, bye", last: true });
+
+    expect(session.isEnded).toBe(true);
+  });
+
+  it("does not remind when the goodbye is part of a question", async () => {
+    const provider = new ScriptedProvider([[{ type: "text", text: "Before we say goodbye, is there anything else I can help with?" }]]);
+    const { session } = makeSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "ok thanks", last: true });
+
+    expect(provider.requests).toHaveLength(1);
+    expect(session.isEnded).toBe(false);
+  });
+});

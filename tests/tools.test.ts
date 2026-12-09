@@ -57,4 +57,18 @@ describe("dispatch tools refuse ZIP codes the caller never gave", () => {
     const moved = await update.run({ ticketId: "DL-1001", location: "Elm Avenue" }, ctx("ZIP 60614, it's Elm Avenue"));
     expect(moved.output).toContain("Elm Avenue");
   });
+
+  it("update_dispatch_ticket accepts the ticket's own ZIP on a callback where the caller never said it", async () => {
+    const store = new DispatchStore();
+    await tool(store, "create_dispatch_ticket").run(ticketArgs, ctx("ZIP 60614"));
+    const callbackCaller = ctx("Actually I walked to the gas station on Pine Street. Same ZIP code.");
+
+    const result = await tool(store, "update_dispatch_ticket").run(
+      { ticketId: "DL-1001", location: "gas station on Pine Street", zipCode: "60614" },
+      callbackCaller,
+    );
+
+    expect(result.rejected).toBeUndefined();
+    expect(store.getById("DL-1001")?.location).toBe("gas station on Pine Street");
+  });
 });

@@ -5,7 +5,7 @@ import websocket from "@fastify/websocket";
 import twilio from "twilio";
 import { z } from "zod";
 import type { AppConfig } from "./config.js";
-import { buildOutboundGreeting, getPersona } from "./agent/personas.js";
+import { getPersona, outboundCallbackParameters } from "./agent/personas.js";
 import { defaultTools, dispatchTools } from "./agent/tools.js";
 import { DispatchStore, maskPhone } from "./dispatch/store.js";
 import type { LlmProvider } from "./llm/types.js";
@@ -87,15 +87,11 @@ export async function buildServer({
 
     if (mode === "outbound_callback") {
       const ticket = ticketId ? store.getById(ticketId) : undefined;
-      const greeting = buildOutboundGreeting(ticket);
-      const customParameters: Record<string, string> = {
-        mode: "outbound_callback",
-        greeting,
-        ...(ticket?.ticketId ? { ticketId: ticket.ticketId } : ticketId ? { ticketId } : {}),
-      };
+      const customParameters = outboundCallbackParameters(ticket, ticketId);
+      const greetingOverride = customParameters.greeting;
       return reply
         .type("text/xml")
-        .send(conversationRelayTwiml(config, persona, baseUrl(req), { greetingOverride: greeting, customParameters }));
+        .send(conversationRelayTwiml(config, persona, baseUrl(req), { greetingOverride, customParameters }));
     }
 
     return reply.type("text/xml").send(conversationRelayTwiml(config, persona, baseUrl(req)));

@@ -294,7 +294,7 @@ export class CallSession {
     const timing: TurnTiming = { started: Date.now(), firstTokenLogged: false };
     let spokenThisTurn = "";
     let effect: ToolEffect | undefined;
-    let remindedToTransfer = false;
+    let reminded = false;
 
     for (let round = 0; round <= this.maxToolRounds; round++) {
       const result = await this.streamRound(signal, timing);
@@ -322,11 +322,12 @@ export class CallSession {
       spokenThisTurn = joinSpoken(spokenThisTurn, text);
 
       if (calls.length === 0) {
-        // The model told the caller they are being transferred but forgot the tool: remind it once.
-        if (!remindedToTransfer && this.promisedTransfer(text)) {
-          remindedToTransfer = true;
-          this.opts.logger.warn({ callSid: this.callSid }, "agent promised a transfer without calling the tool");
-          this.history.push({ role: "user", content: TRANSFER_REMINDER });
+        // The model said it is transferring or saying goodbye but forgot the tool: remind it once.
+        const reminder = reminded ? undefined : this.missingActionReminder(text);
+        if (reminder) {
+          reminded = true;
+          this.opts.logger.warn({ callSid: this.callSid }, reminder.warning);
+          this.history.push({ role: "user", content: reminder.content });
           continue;
         }
         break;
@@ -420,10 +421,16 @@ export class CallSession {
     this.opts.logger.info({ callSid: this.callSid, ms: Date.now() - timing.started }, "time to first token");
   }
 
-  /** Speak the filler of the first called tool that has one; returns what was spoken. */
-  private promisedTransfer(text: string): boolean {
-    const canTransfer = this.opts.tools.some((t) => t.definition.name === "transfer_to_human");
-    return canTransfer && PROMISES_TRANSFER.test(text);
+  /** A reminder for the model when its words promise an action (transfer, hang up) it did not take. */
+  private missingActionReminder(text: string): { warning: string; content: string } | undefined {
+    const hasTool = (name: string) => this.opts.tools.some((t) => t.definition.name === name);
+    if (hasTool("transfer_to_human") && PROMISES_TRANSFER.test(text)) {
+      return { warning: "agent promised a transfer without calling the tool", content: TRANSFER_REMINDER };
+    }
+    if (hasTool("end_call") && saysGoodbye(text)) {
+      return { warning: "agent said goodbye without calling end_call", content: GOODBYE_REMINDER };
+    }
+    return undefined;
   }
 
   /** Speak the filler of the first tool that ran successfully and has one; returns what was spoken. */
@@ -541,6 +548,16 @@ const MENTIONS_911 = /\b911\b|nine[\s-]one[\s-]one/i;
 /** "I'm transferring you to a live dispatcher", "connecting you to a person", … (not "connect you with a tow truck"). */
 const PROMISES_TRANSFER =
   /\b(transferr?ing|transfer|connecting|connect)\s+you\s+to\b[^.!?]*\b(live|human|person|dispatcher|agent|someone|coordinator)\b/i;
+/** "Goodbye!", "Bye, stay safe." … but not a question like "Before we say goodbye, anything else?". */
+const SAYS_GOODBYE = /\b(good-?\s?bye|bye)\b/i;
+function saysGoodbye(text: string): boolean {
+  const trimmed = text.trim();
+  return SAYS_GOODBYE.test(trimmed) && !trimmed.endsWith("?");
+}
+/** Fed to the model (never spoken) when it said goodbye but did not call end_call. */
+const GOODBYE_REMINDER =
+  "[System note: you said goodbye to the caller, but you did not call end_call, so the line is still open. " +
+  "Call end_call now without saying anything else.]";
 /** Fed to the model (never spoken) when it promised a transfer but did not call the tool. */
 const TRANSFER_REMINDER =
   "[System note: you told the caller you are transferring them, but you did not call transfer_to_human. " +

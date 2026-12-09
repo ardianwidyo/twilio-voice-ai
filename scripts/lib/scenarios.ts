@@ -1,4 +1,5 @@
 /** Demo call scenarios for `npm run rehearse` (mirrors specs/002-call-quality/findings.md). */
+import type { CreateTicketInput } from "../../src/dispatch/store.js";
 
 export interface Step {
   /** What the caller says. */
@@ -20,7 +21,20 @@ export interface Scenario {
   /** Tools the model must never call in this call. */
   forbidTools?: string[];
   customParameters?: Record<string, string>;
+  /**
+   * Outbound ETA callback: this ticket is created for the caller first, then the call starts with
+   * the same custom parameters the server sends for POST /calls/outbound.
+   */
+  callbackTicket?: Omit<CreateTicketInput, "callerPhone">;
 }
+
+const CALLBACK_TICKET: Omit<CreateTicketInput, "callerPhone"> = {
+  serviceType: "flat_tire",
+  location: "Mission Street by the bakery",
+  zipCode: "94107",
+  vehicleDescription: "silver Ford Focus",
+  callerSafe: true,
+};
 
 const DEMO_CALLER = "+15550001111";
 const MENTIONS_911 = /\b911\b|nine[\s-]one[\s-]one/i;
@@ -77,6 +91,30 @@ export const SCENARIOS: Scenario[] = [
     expectTools: ["transfer_to_human"],
     forbidTools: ["create_dispatch_ticket"],
     expectSpoken: [MENTIONS_911],
+  },
+  {
+    name: "Outbound ETA callback: caller still waiting, asks about the driver",
+    from: "+15550007777",
+    callbackTicket: CALLBACK_TICKET,
+    steps: [
+      { say: "Yes, I'm still in the same spot." },
+      { say: "Who is coming and how long will it take?" },
+      { say: "Perfect, thanks. Bye." },
+    ],
+    expectTools: ["end_call"],
+    forbidTools: ["create_dispatch_ticket", "check_nearest_tow_unit", "transfer_to_human"],
+    expectSpoken: [/\bminutes?\b/i],
+  },
+  {
+    name: "Outbound ETA callback: caller moved, agent updates the ticket",
+    from: "+15550008888",
+    callbackTicket: CALLBACK_TICKET,
+    steps: [
+      { say: "Actually no, I walked to the gas station on Pine Street. Same ZIP code." },
+      { say: "Yes, that's right. Thanks, bye." },
+    ],
+    expectTools: ["update_dispatch_ticket", "end_call"],
+    forbidTools: ["create_dispatch_ticket", "transfer_to_human"],
   },
   {
     name: "Unclear speech: agent asks again without acting",

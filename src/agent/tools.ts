@@ -1,3 +1,4 @@
+import { remainingEtaMinutes } from "../dispatch/eta.js";
 import { wasGivenByCaller } from "./caller-digits.js";
 import { findNearestUnit } from "../dispatch/fleet.js";
 import type { DispatchStore } from "../dispatch/store.js";
@@ -231,7 +232,7 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
       if (!result.ok) {
         const t = result.existingTicket;
         return {
-          output: `An active ticket ${t.ticketId} already exists for this phone number (${formatServiceType(t.serviceType)} at ${t.location}, ETA ${t.etaMinutes} minutes with ${t.driverName}). Ask if they want an update on ${t.ticketId} or need a separate request.`,
+          output: `An active ticket ${t.ticketId} already exists for this phone number (${formatServiceType(t.serviceType)} at ${t.location}, ETA about ${remainingEtaMinutes(t)} minutes with ${t.driverName}). Ask if they want an update on ${t.ticketId} or need a separate request.`,
         };
       }
 
@@ -269,7 +270,7 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
       }
       const unitLabel = formatUnitType(ticket.assignedUnitType);
       return {
-        output: `Ticket ${ticket.ticketId} is currently ${ticket.status.replace("_", " ")}. ${unitLabel} ${ticket.assignedUnitId} with ${ticket.driverName} is heading to ${ticket.location} (ZIP ${ticket.zipCode}), ETA about ${ticket.etaMinutes} minutes.`,
+        output: `Ticket ${ticket.ticketId} is currently ${ticket.status.replace("_", " ")}. ${unitLabel} ${ticket.assignedUnitId} with ${ticket.driverName} is heading to ${ticket.location} (ZIP ${ticket.zipCode}), ETA about ${remainingEtaMinutes(ticket)} minutes.`,
       };
     },
   };
@@ -297,7 +298,9 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
       const zipCode = str(args.zipCode);
       const rawService = str(args.serviceType);
 
-      const zipError = zipCode ? zipProblem(zipCode, ctx) : undefined;
+      // The ZIP already on the ticket is known, not a guess (on a callback the caller may never repeat it).
+      const isTicketZip = zipCode !== undefined && store.getById(ticketId)?.zipCode === zipCode.trim();
+      const zipError = zipCode && !isTicketZip ? zipProblem(zipCode, ctx) : undefined;
       if (zipError) return rejected(zipError);
       let serviceType: ServiceType | undefined;
       if (rawService) {
@@ -311,7 +314,7 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
       }
       const unitLabel = formatUnitType(updated.assignedUnitType);
       return {
-        output: `Updated ticket ${updated.ticketId}: ${formatServiceType(updated.serviceType)} at ${updated.location} (ZIP ${updated.zipCode}). Assigned ${unitLabel} ${updated.assignedUnitId} with ${updated.driverName}, updated ETA ${updated.etaMinutes} minutes.`,
+        output: `Updated ticket ${updated.ticketId}: ${formatServiceType(updated.serviceType)} at ${updated.location} (ZIP ${updated.zipCode}). Assigned ${unitLabel} ${updated.assignedUnitId} with ${updated.driverName}, updated ETA about ${remainingEtaMinutes(updated)} minutes.`,
       };
     },
   };

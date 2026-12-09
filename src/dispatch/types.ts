@@ -48,6 +48,8 @@ export interface DispatchTicket {
   assignedUnitType: UnitType;
   driverName: string;
   etaMinutes: number;
+  /** When etaMinutes was estimated (creation or re-match). Older saved tickets fall back to createdAt. */
+  etaSetAt?: string;
   status: TicketStatus;
   createdAt: string;
   updatedAt: string;

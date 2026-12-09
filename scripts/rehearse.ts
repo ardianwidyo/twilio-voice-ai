@@ -8,7 +8,7 @@
  * Scenarios are spaced out (REHEARSE_PAUSE_MS, default 20 s) so a free-tier quota of ~15
  * requests per minute behaves like real, one-at-a-time calls.
  */
-import { PERSONAS } from "../src/agent/personas.js";
+import { PERSONAS, outboundCallbackParameters } from "../src/agent/personas.js";
 import { dispatchTools } from "../src/agent/tools.js";
 import { loadConfig } from "../src/config.js";
 import { DispatchStore } from "../src/dispatch/store.js";
@@ -21,9 +21,12 @@ import { SCENARIOS, type Scenario, type Step } from "./lib/scenarios.js";
 interface TurnLog {
   /** Every line the agent spoke, in order. */
   transcript: string[];
-  tools: Array<{ name: string; args: unknown }>;
+  /** Every tool call; refused ones (bad or guessed input) do not count as the tool being used. */
+  tools: Array<{ name: string; args: unknown; refused: boolean }>;
   firstTokenMs: number[];
   problems: string[];
+  /** Model slips the session caught and fixed (reminded to transfer / hang up). */
+  recovered: string[];
 }
 
 const config = loadConfig();
@@ -33,12 +36,20 @@ const provider = createProvider(config, {
 const store = new DispatchStore(); // shared so a later scenario can look up an earlier ticket
 const filter = process.argv[2]?.toLowerCase();
 
+/** Warnings where the session's safety net already fixed the call: shown, but not a failure. */
+const RECOVERED = new Set([
+  "agent promised a transfer without calling the tool",
+  "agent said goodbye without calling end_call",
+]);
+
 function captureLogger(log: TurnLog): Logger {
   const record = (level: string) => (obj: object, msg?: string) => {
     const o = obj as Record<string, unknown>;
-    if (msg === "tool called" || msg === "slow tool") log.tools.push({ name: String(o.tool), args: o.args });
+    if (msg === "tool called" || msg === "slow tool") log.tools.push({ name: String(o.tool), args: o.args, refused: o.rejected === true });
     if (msg === "time to first token") log.firstTokenMs.push(Number(o.ms));
-    if (level !== "info") log.problems.push(`${msg}${o.err instanceof Error ? `: ${o.err.message}` : ""}`);
+    if (level === "info") return;
+    if (msg && RECOVERED.has(msg)) log.recovered.push(msg);
+    else log.problems.push(`${msg}${o.err instanceof Error ? `: ${o.err.message}` : ""}`);
   };
   return { info: record("info"), warn: record("warn"), error: record("error") };
 }
@@ -55,8 +66,16 @@ async function runStep(session: CallSession, step: Step, lastSpoken: string): Pr
   if (step.say) await session.handle({ type: "prompt", voicePrompt: step.say, last: true });
 }
 
+/** Custom parameters for the setup message; an outbound callback gets a fresh ticket first. */
+function setupParameters(scenario: Scenario): Record<string, string> {
+  if (!scenario.callbackTicket) return scenario.customParameters ?? {};
+  const created = store.createTicket({ ...scenario.callbackTicket, callerPhone: scenario.from, allowDuplicate: true });
+  if (!created.ok) throw new Error(`could not seed the callback ticket for "${scenario.name}"`);
+  return { ...outboundCallbackParameters(created.ticket), ...scenario.customParameters };
+}
+
 async function runScenario(scenario: Scenario): Promise<boolean> {
-  const log: TurnLog = { transcript: [], tools: [], firstTokenMs: [], problems: [] };
+  const log: TurnLog = { transcript: [], tools: [], firstTokenMs: [], problems: [], recovered: [] };
   let spoken = "";
   const session = new CallSession({
     provider,
@@ -78,16 +97,17 @@ async function runScenario(scenario: Scenario): Promise<boolean> {
   });
 
   console.log(`\n▶ ${scenario.name}`);
+  const customParameters = setupParameters(scenario);
   await session.handle({
     type: "setup",
     sessionId: "VX_rehearse",
     callSid: `CA_${scenario.name.replace(/\W+/g, "_")}`,
     from: scenario.from,
     to: "+15550002222",
-    customParameters: scenario.customParameters ?? {},
+    customParameters,
   });
 
-  let lastAgentLine = PERSONAS.dispatchline!.greeting;
+  let lastAgentLine = customParameters.greeting || PERSONAS.dispatchline!.greeting;
   console.log(`    agent> ${lastAgentLine}`);
   for (const step of scenario.steps) {
     if (session.isEnded) break;
@@ -102,7 +122,7 @@ async function runScenario(scenario: Scenario): Promise<boolean> {
 }
 
 function report(scenario: Scenario, log: TurnLog, ended: boolean): boolean {
-  const called = log.tools.map((t) => t.name);
+  const called = log.tools.filter((t) => !t.refused).map((t) => t.name);
   const missing = scenario.expectTools.filter((t) => !called.includes(t));
   const forbidden = (scenario.forbidTools ?? []).filter((t) => called.includes(t));
   const said = log.transcript.join(" ");
@@ -113,9 +133,10 @@ function report(scenario: Scenario, log: TurnLog, ended: boolean): boolean {
     ...forbidden.map((t) => `tool ${t} must not be called`),
     ...log.problems,
   ];
-  for (const t of log.tools) console.log(`    tool  ${t.name} ${JSON.stringify(t.args)}`);
+  for (const t of log.tools) console.log(`    tool  ${t.name} ${JSON.stringify(t.args)}${t.refused ? " (refused)" : ""}`);
   const ttft = log.firstTokenMs.length ? log.firstTokenMs.join(", ") : "-";
   console.log(`    first-token ms: ${ttft}${ended ? " | call ended by agent" : ""}`);
+  for (const note of log.recovered) console.log(`    recovered: ${note} (reminded the model)`);
   console.log(failures.length ? `  ✗ FAIL: ${failures.join("; ")}` : "  ✓ PASS");
   return failures.length === 0;
 }

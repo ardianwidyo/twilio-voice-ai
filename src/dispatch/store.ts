@@ -91,6 +91,7 @@ export class DispatchStore {
       assignedUnitType: match.unitType,
       driverName: match.driverName,
       etaMinutes: match.etaMinutes,
+      etaSetAt: now,
       status: "dispatched",
       createdAt: now,
       updatedAt: now,
@@ -130,6 +131,7 @@ export class DispatchStore {
     if (!isServiceType(nextService)) throw new Error(`Unsupported service type "${nextService}".`);
     if (!nextLocation) throw new Error("Location cannot be empty.");
 
+    const now = new Date().toISOString();
     const needsRematch = nextZip !== existing.zipCode || nextService !== existing.serviceType;
     const rematch = needsRematch ? findNearestUnit(nextZip, nextService) : null;
 
@@ -145,9 +147,10 @@ export class DispatchStore {
             assignedUnitType: rematch.unitType,
             driverName: rematch.driverName,
             etaMinutes: rematch.etaMinutes,
+            etaSetAt: now,
           }
         : {}),
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
     };
 
     this.tickets.set(key, updated);
