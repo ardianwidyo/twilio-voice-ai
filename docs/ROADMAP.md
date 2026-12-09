@@ -123,7 +123,7 @@ Checklist (lihat juga `docs/hackathon-brief.md`):
 - [ ] README: deskripsi DispatchLine, fitur, nomor telepon, diagram arsitektur, cara setup, cara memicu outbound call — ✅ semua bagian ada termasuk "Try it (for judges)"; **tinggal isi nomor telepon & URL layanan**
 - [x] Penjelasan apa yang dibangun selama periode lomba — README "Built during the submission period"
 - [ ] Video demo < 3 menit di YouTube (public), memperlihatkan panggilan nyata DispatchLine (inbound + barge-in + DTMF + outbound callback), tanpa musik berhak cipta — naskah: `docs/demo-video-script.md`
-- [ ] Form Devpost: deskripsi, link repo, link video, nomor telepon, Track 1
+- [ ] Form Devpost: deskripsi, link repo, link video, nomor telepon, Track 1 — draf teks siap di `docs/devpost-submission.md` (tinggal nomor & link video)
 - [ ] Kirim paling lambat **24 Jan** (buffer 1 hari)
 
 **Kriteria selesai:** status submission di Devpost "Submitted" dan nomor masih aktif.
