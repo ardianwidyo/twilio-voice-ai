@@ -22,6 +22,7 @@ const EnvSchema = z.object({
 
   /** Bearer token protecting POST /calls/outbound (judges' outbound-call trigger). */
   OUTBOUND_CALL_TOKEN: z.string().optional(),
+  OUTBOUND_CALLS_PER_HOUR: z.coerce.number().int().positive().default(10),
   /** Optional E.164 number to transfer to when the agent hands off to a human. */
   HUMAN_FALLBACK_NUMBER: z.string().optional(),
 

@@ -20,6 +20,7 @@ Track 1 — The Voice AI Agent
 ## Try it out
 
 - Phone number: `+X XXX XXX XXXX` *(fill in)*
+- Judge callback page: `https://<service-url>/try` *(fill in)*
 - GitHub: https://github.com/ardianwidyo/twilio-voice-ai
 - Demo video: *(YouTube link, fill in)*
 
@@ -116,6 +117,34 @@ DispatchLine is a roadside assistance dispatcher you can call.
 - Persistent ticket storage and an operator dashboard for human dispatchers.
 
 ---
+
+## Additional info (for judges, not public)
+
+**Working demo URL:** `https://<service-url>/try`
+
+**Testing instructions:**
+
+> Call `+X XXX XXX XXXX` and say you are stranded, e.g. "I have a flat tire on I-95 near exit 42".
+> Or open `https://<service-url>/try`, enter your phone number with country code and the access
+> code `<OUTBOUND_CALL_TOKEN>`, and press **Call me**: DispatchLine calls you within seconds
+> (up to 10 calls per hour). Worth trying: type your ZIP on the keypad, interrupt to correct your
+> location, stay silent, or say someone is hurt (or press 9) to hear the 911 advice and human handoff.
+
+**How the project meets the technology requirement:**
+
+> Twilio Programmable Voice: the phone number's incoming-call webhook (POST /voice) returns TwiML,
+> and the Calls API places outbound ETA callback calls (POST /calls/outbound). Every webhook is
+> checked with X-Twilio-Signature.
+>
+> Twilio ConversationRelay: the TwiML `<Connect><ConversationRelay>` hands the call to our WebSocket
+> server. ConversationRelay does speech-to-text and text-to-speech; our server receives setup,
+> prompt, dtmf and interrupt messages, streams LLM tokens back as text messages, and ends the
+> session with handoffData.
+>
+> Twilio `<Dial>`: when the session ends with an emergency handoff, the action URL returns TwiML
+> that dials a live human dispatcher.
+
+**Architectural diagram:** upload `docs/architecture.svg`.
 
 ## Built with
 

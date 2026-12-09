@@ -17,7 +17,9 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com).
    - Stay silent for a while — it checks whether you're still there.
    - Say someone is injured (or press `9`) — it advises 911 and hands off to a human right away.
    - Call back and ask *"What's the status of my ticket?"* — it finds your ticket by your phone number.
-2. **Get an outbound ETA callback on your own phone** (token provided in the submission notes):
+2. **Or let DispatchLine call you**: open `https://<service-url>/try`, enter your number and the
+   access code from the submission's testing instructions, and press **Call me**. The same trigger
+   with `curl`:
 
    ```bash
    curl -X POST "https://<service-url>/calls/outbound" \
@@ -35,9 +37,14 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com).
 - **Never dispatches to an invented location**: dispatch tools only accept a ZIP code the caller actually said or typed (digits, digit words like "nine four one oh seven", or keypad entry). If the model guesses one, the tool tells it to ask instead.
 - **Survives free-tier rate limits and slowdowns**: list backup models in `LLM_FALLBACK_MODELS`. When the main model returns 429/503 before speaking, the next model answers at once. When it has said nothing after `LLM_FALLBACK_AFTER_MS` (4 s), a backup model is started alongside it and whichever answers first is used, so a slow moment never costs more than waiting. Busy or slower models sit out a short cooldown.
 - **Emergency human escalation, guaranteed**: reports of injuries, collisions, or unsafe traffic (or pressing `9`) hand off via `transfer_to_human` → `<Dial>`. The 911 advice is enforced in code, not left to the model: every emergency transfer includes it, and if the agent promises a transfer without calling the tool, it is reminded to do so.
+- **One-click callback for judges**: `GET /try` is a small page where a judge enters their number and the access code and DispatchLine calls them. Outbound calls are capped (`OUTBOUND_CALLS_PER_HOUR`, default 10) so a leaked code cannot drain Twilio credit.
 - **Provider-neutral & secure by default**: switch LLM with one env var, `X-Twilio-Signature` validation, bearer-protected outbound endpoint, masked phone numbers in logs, and an offline Vitest test suite.
 
 ## Architecture
+
+![DispatchLine architecture](docs/architecture.svg)
+
+Call flow in detail:
 
 ```mermaid
 sequenceDiagram
@@ -68,7 +75,8 @@ sequenceDiagram
 
 | Path | What it does |
 |---|---|
-| `src/server.ts` | Routes: `POST /voice`, `POST /voice/handoff`, `POST /calls/outbound`, `GET /health`, WS `/relay` |
+| `src/server.ts` | Routes: `POST /voice`, `POST /voice/handoff`, `POST /calls/outbound`, `GET /try`, `GET /health`, WS `/relay` |
+| `src/try-page.ts`, `src/rate-limit.ts` | Judge callback page and the hourly outbound call cap |
 | `src/relay/session.ts` | One call: turn-taking, streaming, interrupts, tools, handoff |
 | `src/relay/protocol.ts` | ConversationRelay message types |
 | `src/llm/*` | Provider-neutral interface + Anthropic, Gemini, OpenAI-compatible (DeepSeek/OpenAI) and mock adapters |
@@ -169,6 +177,8 @@ Every commit in this repository was made after the submission period opened (1 D
 6. **Real-LLM rehearsal & hardening** — `npm run rehearse` plays the demo calls against Gemini;
    fixes it uncovered: ZIP codes must come from the caller, model fallback on free-tier rate limits,
    guaranteed 911 advice and real transfers on emergencies, backup model raced against a stalled one.
+7. **Judge access** — `/try` callback page with an hourly call cap, architecture diagram
+   (`docs/architecture.svg`), Devpost submission text (`docs/devpost-submission.md`).
 
 ## License
 

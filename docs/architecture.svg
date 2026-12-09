@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1250" height="780" viewBox="0 0 1250 780" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+  <title>DispatchLine architecture</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+    <style>
+      .group { fill: #f6f7f9; stroke: #c9ced6; stroke-width: 1.5; }
+      .box { fill: #fff; stroke: #8a94a3; stroke-width: 1.5; }
+      .twilio { fill: #fdecee; stroke: #c8102e; stroke-width: 1.5; }
+      .safety { fill: #fff7e6; stroke: #c27c0e; stroke-width: 1.5; }
+      .ext { fill: #eef4fd; stroke: #3b6fc4; stroke-width: 1.5; }
+      .h { font-size: 16px; font-weight: 700; fill: #1d2330; }
+      .g { font-size: 13px; font-weight: 700; fill: #5b6473; letter-spacing: .06em; }
+      .t { font-size: 13px; fill: #333a46; }
+      .l { font-size: 12.5px; fill: #333a46; }
+      .n { font-size: 12px; font-weight: 700; fill: #fff; }
+      .line { stroke: #444; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+      .both { stroke: #444; stroke-width: 1.6; fill: none; marker-end: url(#arrow); marker-start: url(#arrow); }
+      .dash { stroke-dasharray: 6 4; }
+    </style>
+  </defs>
+
+  <rect width="1250" height="780" fill="#ffffff"/>
+  <text x="40" y="38" class="h" font-size="22">DispatchLine — AI roadside assistance dispatcher</text>
+  <text x="40" y="58" class="t">Twilio Voice + ConversationRelay ↔ Fastify WebSocket server ↔ Gemini (with backup models)</text>
+
+  <!-- People -->
+  <rect x="40" y="130" width="190" height="70" rx="10" class="box"/>
+  <text x="135" y="160" text-anchor="middle" class="h">Stranded driver</text>
+  <text x="135" y="181" text-anchor="middle" class="t">any phone</text>
+
+  <rect x="40" y="440" width="190" height="70" rx="10" class="box"/>
+  <text x="135" y="470" text-anchor="middle" class="h">Human dispatcher</text>
+  <text x="135" y="491" text-anchor="middle" class="t">HUMAN_FALLBACK_NUMBER</text>
+
+  <rect x="40" y="610" width="190" height="80" rx="10" class="box"/>
+  <text x="135" y="640" text-anchor="middle" class="h">Judge's browser</text>
+  <text x="135" y="661" text-anchor="middle" class="t">GET /try → "Call me"</text>
+  <text x="135" y="679" text-anchor="middle" class="t">access code + number</text>
+
+  <!-- Twilio -->
+  <rect x="300" y="90" width="300" height="620" rx="14" class="group"/>
+  <text x="320" y="116" class="g">TWILIO</text>
+
+  <rect x="320" y="130" width="260" height="90" rx="10" class="twilio"/>
+  <text x="450" y="157" text-anchor="middle" class="h">Programmable Voice</text>
+  <text x="450" y="179" text-anchor="middle" class="t">phone number · webhooks</text>
+  <text x="450" y="198" text-anchor="middle" class="t">Calls API (outbound)</text>
+
+  <rect x="320" y="260" width="260" height="130" rx="10" class="twilio"/>
+  <text x="450" y="287" text-anchor="middle" class="h">ConversationRelay</text>
+  <text x="450" y="310" text-anchor="middle" class="t">speech-to-text · text-to-speech</text>
+  <text x="450" y="329" text-anchor="middle" class="t">barge-in detection</text>
+  <text x="450" y="348" text-anchor="middle" class="t">keypad (DTMF) digits</text>
+  <text x="450" y="367" text-anchor="middle" class="t">en-US voice</text>
+
+  <rect x="320" y="440" width="260" height="70" rx="10" class="twilio"/>
+  <text x="450" y="468" text-anchor="middle" class="h">&lt;Dial&gt; handoff</text>
+  <text x="450" y="490" text-anchor="middle" class="t">emergency → live person</text>
+
+  <!-- Server -->
+  <rect x="660" y="90" width="540" height="620" rx="14" class="group"/>
+  <text x="680" y="116" class="g">DISPATCHLINE SERVER (Node 22 · Fastify · this repo)</text>
+
+  <rect x="680" y="130" width="500" height="90" rx="10" class="box"/>
+  <text x="930" y="155" text-anchor="middle" class="h">HTTP routes (src/server.ts)</text>
+  <text x="930" y="177" text-anchor="middle" class="t">POST /voice → TwiML &lt;ConversationRelay&gt; · POST /voice/handoff → &lt;Dial&gt;</text>
+  <text x="930" y="197" text-anchor="middle" class="t">POST /calls/outbound (token, 10 calls/h) · GET /try · X-Twilio-Signature check</text>
+
+  <rect x="680" y="260" width="500" height="130" rx="10" class="box"/>
+  <text x="930" y="285" text-anchor="middle" class="h">CallSession (src/relay/session.ts)</text>
+  <text x="930" y="308" text-anchor="middle" class="t">streams LLM tokens to the caller · stops instantly on interrupt</text>
+  <text x="930" y="327" text-anchor="middle" class="t">keeps only what the caller heard · 5-digit ZIP from keypad</text>
+  <text x="930" y="346" text-anchor="middle" class="t">filler line during lookups · silence reprompts · LLM timeout line</text>
+  <text x="930" y="365" text-anchor="middle" class="t">emergency: 911 advice + real transfer guaranteed in code</text>
+
+  <rect x="680" y="430" width="240" height="120" rx="10" class="safety"/>
+  <text x="800" y="455" text-anchor="middle" class="h">Agent tools</text>
+  <text x="800" y="477" text-anchor="middle" class="t">check nearest unit</text>
+  <text x="800" y="495" text-anchor="middle" class="t">create / update ticket · status</text>
+  <text x="800" y="513" text-anchor="middle" class="t">transfer_to_human · end_call</text>
+  <text x="800" y="535" text-anchor="middle" class="t">ZIP must come from the caller</text>
+
+  <rect x="940" y="430" width="240" height="120" rx="10" class="box"/>
+  <text x="1060" y="455" text-anchor="middle" class="h">LLM layer (src/llm)</text>
+  <text x="1060" y="477" text-anchor="middle" class="t">provider-neutral interface</text>
+  <text x="1060" y="495" text-anchor="middle" class="t">FallbackProvider:</text>
+  <text x="1060" y="513" text-anchor="middle" class="t">429/503 → next model</text>
+  <text x="1060" y="531" text-anchor="middle" class="t">silent 4 s → race a backup</text>
+
+  <rect x="680" y="590" width="240" height="80" rx="10" class="box"/>
+  <text x="800" y="618" text-anchor="middle" class="h">Dispatch data</text>
+  <text x="800" y="639" text-anchor="middle" class="t">fleet matcher · DL-XXXX tickets</text>
+  <text x="800" y="657" text-anchor="middle" class="t">lookups &lt; 10 ms</text>
+
+  <rect x="940" y="590" width="240" height="80" rx="10" class="ext"/>
+  <text x="1060" y="618" text-anchor="middle" class="h">Gemini API</text>
+  <text x="1060" y="639" text-anchor="middle" class="t">gemini-3.5-flash-lite</text>
+  <text x="1060" y="657" text-anchor="middle" class="t">+ backup models</text>
+
+  <!-- Flows -->
+  <path d="M230,165 L320,165" class="line"/>
+  <circle cx="262" cy="150" r="10" fill="#c8102e"/><text x="262" y="154" text-anchor="middle" class="n">1</text>
+  <text x="275" y="154" class="l">dials</text>
+
+  <path d="M580,165 L680,165" class="both"/>
+  <circle cx="600" cy="150" r="10" fill="#c8102e"/><text x="600" y="154" text-anchor="middle" class="n">2</text>
+  <text x="614" y="154" class="l">webhook</text>
+  <text x="600" y="185" class="l">TwiML</text>
+
+  <path d="M190,200 L190,240 L340,240 L340,260" class="both dash"/>
+  <text x="200" y="232" class="l">voice audio</text>
+
+  <path d="M580,325 L680,325" class="both"/>
+  <circle cx="600" cy="308" r="10" fill="#c8102e"/><text x="600" y="312" text-anchor="middle" class="n">3</text>
+  <text x="614" y="312" class="l">WebSocket</text>
+
+  <path d="M800,390 L800,430" class="line"/>
+  <path d="M1060,390 L1060,430" class="line"/>
+  <path d="M800,550 L800,590" class="line"/>
+  <path d="M1060,550 L1060,590" class="both"/>
+  <text x="1068" y="575" class="l">stream</text>
+
+  <path d="M450,390 L450,440" class="line"/>
+  <text x="458" y="420" class="l">end + handoffData (emergency)</text>
+  <path d="M320,475 L230,475" class="line"/>
+  <text x="243" y="466" class="l">dials</text>
+
+  <path d="M135,690 L135,732 L1222,732 L1222,175 L1180,175" class="line"/>
+  <text x="250" y="724" class="l">POST /calls/outbound (access code)</text>
+  <path d="M1110,130 L1110,78 L470,78 L470,130" class="line dash"/>
+  <text x="560" y="72" class="l">Calls API: call the judge back</text>
+
+  <text x="40" y="762" class="t">1 caller dials → 2 Twilio asks the server what to do → 3 ConversationRelay sends prompt, dtmf and interrupt messages; the server streams text tokens back.</text>
+</svg>

@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import formbody from "@fastify/formbody";
 import websocket from "@fastify/websocket";
@@ -10,7 +11,11 @@ import { DispatchStore, maskPhone } from "./dispatch/store.js";
 import type { LlmProvider } from "./llm/types.js";
 import { parseInbound } from "./relay/protocol.js";
 import { CallSession } from "./relay/session.js";
+import { createRateLimiter } from "./rate-limit.js";
+import { TRY_PAGE_CSP, tryPageHtml } from "./try-page.js";
 import { conversationRelayTwiml, handoffTwiml } from "./twiml.js";
+
+const HOUR_MS = 60 * 60 * 1000;
 
 export interface BuildOptions {
   config: AppConfig;
@@ -104,7 +109,19 @@ export async function buildServer({
     return reply.type("text/xml").send(handoffTwiml(body.HandoffData, config.HUMAN_FALLBACK_NUMBER));
   });
 
+  // Judge page that triggers an outbound call (only when outbound calls are enabled).
+  app.get("/try", async (_req, reply) => {
+    if (!config.OUTBOUND_CALL_TOKEN) return reply.code(404).send({ error: "Outbound calls are disabled" });
+    return reply
+      .type("text/html; charset=utf-8")
+      .header("content-security-policy", TRY_PAGE_CSP)
+      .header("x-content-type-options", "nosniff")
+      .header("referrer-policy", "no-referrer")
+      .send(tryPageHtml());
+  });
+
   // Outbound trigger so judges can get a call on their own phone.
+  const outboundLimiter = createRateLimiter({ limit: config.OUTBOUND_CALLS_PER_HOUR, windowMs: HOUR_MS });
   const OutboundBody = z.object({
     to: z.string().regex(/^\+[1-9]\d{6,14}$/, "Use E.164 format, e.g. +14155550123"),
     ticketId: z.string().regex(/^DL-\d{4}$/i, "Use DL-XXXX format, e.g. DL-1001").optional(),
@@ -112,7 +129,7 @@ export async function buildServer({
   });
   app.post("/calls/outbound", async (req, reply) => {
     if (!config.OUTBOUND_CALL_TOKEN) return reply.code(404).send({ error: "Outbound calls are disabled" });
-    if (req.headers.authorization !== `Bearer ${config.OUTBOUND_CALL_TOKEN}`) {
+    if (!isBearer(req.headers.authorization, config.OUTBOUND_CALL_TOKEN)) {
       return reply.code(401).send({ error: "Unauthorized" });
     }
     const parsed = OutboundBody.safeParse(req.body);
@@ -127,6 +144,11 @@ export async function buildServer({
       return reply.code(500).send({ error: "Twilio credentials or TWILIO_PHONE_NUMBER missing" });
     }
 
+    if (!outboundLimiter.tryTake()) {
+      req.log.warn("outbound call limit reached");
+      return reply.code(429).send({ error: "Call limit reached for this hour. Please try again later." });
+    }
+
     const effectiveMode =
       parsed.data.mode ?? (persona.key === "dispatchline" ? "outbound_callback" : undefined);
     const matchedTicketId =
@@ -139,11 +161,15 @@ export async function buildServer({
       if (matchedTicketId) voiceUrl.searchParams.set("ticketId", matchedTicketId);
     }
 
-    const call = await client.calls.create({
-      to: parsed.data.to,
-      from: config.TWILIO_PHONE_NUMBER,
-      url: voiceUrl.toString(),
-    });
+    let call: { sid: string };
+    try {
+      call = await client.calls.create({ to: parsed.data.to, from: config.TWILIO_PHONE_NUMBER, url: voiceUrl.toString() });
+    } catch (err) {
+      // Twilio messages can contain the full phone number, so only its error code and status are logged.
+      const { code, status } = err as { code?: unknown; status?: unknown };
+      req.log.error({ to: maskPhone(parsed.data.to), code, status }, "twilio refused the outbound call");
+      return reply.code(502).send({ error: "Twilio could not place the call. Check the number and try again." });
+    }
     req.log.info(
       { callSid: call.sid, to: maskPhone(parsed.data.to), ...(matchedTicketId ? { ticketId: matchedTicketId } : {}) },
       "outbound call created",
@@ -183,4 +209,11 @@ export async function buildServer({
   });
 
   return app;
+}
+
+/** Constant-time check of an `Authorization: Bearer <token>` header. */
+function isBearer(header: string | undefined, token: string): boolean {
+  const given = Buffer.from(header ?? "");
+  const expected = Buffer.from(`Bearer ${token}`);
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }
