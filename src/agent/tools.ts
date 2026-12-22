@@ -187,7 +187,7 @@ export function dispatchTools(opts: { store: DispatchStore; humanFallback: boole
           serviceType: { type: "string", enum: [...SERVICE_TYPES], description: "Type of roadside issue." },
           location: { type: "string", description: "Highway, exit, street, or landmark." },
           zipCode: { type: "string", description: "The 5-digit US ZIP code exactly as the caller said or typed it. Never guess one." },
-          vehicleDescription: { type: "string", description: "Color and make/model, e.g. blue Toyota Camry." },
+          vehicleDescription: { type: "string", description: "Color and make/model, e.g. blue Toyota Camry. Use 'unknown vehicle' if the caller could not be understood after two tries." },
           callerSafe: { type: "boolean", description: "True if caller confirmed they are safe and out of traffic." },
           allowDuplicate: {
             type: "boolean",

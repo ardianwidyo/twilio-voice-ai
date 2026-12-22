@@ -22,6 +22,7 @@ export function conversationRelayTwiml(
 ): string {
   const response = new VoiceResponse();
   const connect = response.connect({ action: `${publicBaseUrl.replace(/\/$/, "")}/voice/handoff` });
+  const hints = config.CR_HINTS || persona.hints;
   const relay = connect.conversationRelay({
     url: wsUrlFrom(publicBaseUrl),
     welcomeGreeting: opts.greetingOverride ?? persona.greeting,
@@ -32,6 +33,7 @@ export function conversationRelayTwiml(
     dtmfDetection: config.CR_DTMF_DETECTION,
     ...(config.CR_VOICE ? { voice: config.CR_VOICE } : {}),
     ...(config.CR_SPEECH_MODEL ? { speechModel: config.CR_SPEECH_MODEL } : {}),
+    ...(hints ? { hints } : {}),
   });
   if (opts.customParameters) {
     for (const [name, value] of Object.entries(opts.customParameters)) {

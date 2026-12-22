@@ -56,6 +56,8 @@ const EnvSchema = z.object({
   CR_VOICE: z.string().optional(),
   CR_TRANSCRIPTION_PROVIDER: z.string().default("Deepgram"),
   CR_SPEECH_MODEL: z.string().optional(),
+  /** Comma-separated speech hints; overrides the persona's built-in hints. */
+  CR_HINTS: z.string().optional(),
   CR_INTERRUPTIBLE: z.string().default("any"),
   CR_DTMF_DETECTION: bool.default(true),
 

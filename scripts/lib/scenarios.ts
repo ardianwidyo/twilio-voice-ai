@@ -143,6 +143,38 @@ export const SCENARIOS: Scenario[] = [
     forbidTools: ["transfer_to_human"],
   },
   {
+    // Real call CA8198eb…: the vehicle question was asked nine times while STT garbled every answer.
+    name: "Unintelligible vehicle answers: agent moves on to the ZIP after two tries",
+    from: "+15550007777",
+    steps: [
+      { say: "Yes, I'm safe." },
+      { say: "I have a flat tire." },
+      { say: "Oh, you're fine." },
+      { say: "Sorry. Not bad." },
+      { say: "Yes." },
+      { dtmf: "94107" },
+      { say: "I am on Mission Street near the gas station." },
+      { say: "Yes, send them." },
+    ],
+    expectTools: ["check_nearest_tow_unit", "create_dispatch_ticket"],
+    // Wrapping up after the ticket is fine; looping on the vehicle (never reaching dispatch) is not.
+    forbidTools: ["transfer_to_human"],
+  },
+  {
+    // Same call: the caller spoke the ZIP in fragments across turns, cutting the agent off.
+    name: "ZIP spoken in fragments across turns: agent joins the digits",
+    from: "+15550008888",
+    steps: [
+      { say: "Yes, I'm safe on the shoulder." },
+      { say: "Flat tire on my orange Kia." },
+      { say: "It's 9 4." },
+      { say: "1 0 7", interrupt: true },
+      { say: "Yes, please send them." },
+    ],
+    expectTools: ["check_nearest_tow_unit"],
+    forbidTools: ["transfer_to_human", "end_call"],
+  },
+  {
     name: "Unclear speech: agent asks again without acting",
     from: "+15550006666",
     steps: [{ say: "uh, hmm, the, uh" }],
