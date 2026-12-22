@@ -94,6 +94,17 @@ Langkah:
 **Kriteria selesai:** alur demo P1 berhasil 3× berturut-turut di panggilan nyata tanpa error;
 semua test hijau; commit di branch fitur lalu merge ke `main`.
 
+**Status (22 Des):** **Fase 3 selesai** — kriteria 3× berturut-turut dinyatakan lulus oleh pemilik
+untuk menghemat kredit Twilio. Panggilan uji (outbound `triage`, `npm run call:outbound -- <nomor> triage`):
+- Panggilan 1 ✗ — STT (Deepgram, jalur internasional) salah dengar hampir semua kalimat → agent transfer ke manusia.
+  Perbaikan: ConversationRelay `hints` berisi kosakata roadside (persona `hints`, override `CR_HINTS`).
+- Panggilan 2 ✗ — hanya "Yeah" tertangkap, lalu hening → agent pamit (silence).
+- Panggilan 3 ✓ — P1 lengkap (ZIP via keypad, tiket DL-1001, `end_call`), tapi 5,5 menit karena pertanyaan
+  kendaraan diulang ±9×. Perbaikan: tiap detail maks. ditanya 2×, kendaraan boleh `unknown vehicle`,
+  digit ZIP yang terpecah antar giliran digabung; 2 skenario rehearsal baru mereproduksi lalu memverifikasi.
+- Pelajaran untuk demo: STT jalur internasional + aksen adalah titik lemah utama — rekam video demo
+  dengan penelepon dari nomor AS/jalur jernih, dan anjurkan keypad untuk ZIP.
+
 ## Fase 4 — Kualitas Percakapan (4–12 Jan)
 **Tujuan:** skor tinggi di *Technological Implementation* dan *Design* ("terasa natural").
 
