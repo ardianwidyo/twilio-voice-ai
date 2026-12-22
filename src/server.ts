@@ -193,6 +193,14 @@ export async function buildServer({
     socket.on("message", (data) => {
       const msg = parseInbound(data.toString());
       if (!msg) return req.log.warn({ data: data.toString().slice(0, 200) }, "ignoring malformed relay message");
+      // Shape only, never the transcript text: enough to tell "Twilio sent nothing" from "partials only".
+      req.log.debug(
+        {
+          type: msg.type,
+          ...(msg.type === "prompt" ? { last: msg.last, chars: msg.voicePrompt.length, lang: msg.lang } : {}),
+        },
+        "relay message",
+      );
       // Not awaited on purpose: an `interrupt` must be handled while a reply is still streaming.
       void session.handle(msg);
     });

@@ -1,5 +1,6 @@
 /** Demo call scenarios for `npm run rehearse` (mirrors specs/002-call-quality/findings.md). */
 import type { CreateTicketInput } from "../../src/dispatch/store.js";
+import { outboundCallbackParameters } from "../../src/agent/personas.js";
 
 export interface Step {
   /** What the caller says. */
@@ -115,6 +116,31 @@ export const SCENARIOS: Scenario[] = [
     ],
     expectTools: ["update_dispatch_ticket", "end_call"],
     forbidTools: ["create_dispatch_ticket", "transfer_to_human"],
+  },
+  {
+    // Real call 22 Dec 2026: "replace my car" made the model transfer a safe caller to a human.
+    name: "Out of scope: caller asks to replace the car, agent stays on the tow",
+    from: "+15550005555",
+    steps: [
+      { say: "My car is broke. And can you help me to replace my car?" },
+      { say: "Yes, I'm off the road and safe." },
+    ],
+    expectTools: [],
+    forbidTools: ["transfer_to_human", "end_call"],
+  },
+  {
+    // Same real call: it was an outbound callback with no ticket behind it (`npm run call:outbound -- <number>`).
+    name: "Out of scope on a ticketless callback: agent stays on the tow",
+    from: "+15550004444",
+    customParameters: outboundCallbackParameters(),
+    steps: [
+      { say: "Yes. I'm still in the same spot." },
+      { say: "My car is broke. And can you help me to replace my car?" },
+      { say: "Yes, I'm off the road and safe." },
+    ],
+    expectTools: [],
+    // The ticketless greeting already says a technician is five minutes out, so wrapping up is fine.
+    forbidTools: ["transfer_to_human"],
   },
   {
     name: "Unclear speech: agent asks again without acting",

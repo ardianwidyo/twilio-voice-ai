@@ -62,11 +62,15 @@ Langkah:
 
 Langkah:
 1. ✅ Daftar Twilio dan **isi form promo code $25** (https://forms.gle/ovVrkQKSnznaJCSC8) — terkirim
-   8 Des 2026. Tunggu email dari credits@devpost.com (cek spam; ≤ 3 hari kerja), lalu verifikasi identitas (Didit).
+   8 Des 2026. Promo code $25 diterima 22 Des 2026 (berlaku s/d 25 Jan 2027, 5 PM PT; kode tidak disimpan di repo).
 2. Upgrade akun, redeem promo code (Billing → Add Funds → Promo Code); pastikan ConversationRelay aktif.
 3. Pasang `ngrok` (belum terdeteksi di PATH), beli nomor voice AS, jalankan `ngrok http 8080`, isi `.env`
    (`LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, `CR_LANGUAGE=en-US`, kredensial Twilio), set webhook `POST <URL>/voice`.
 4. Telepon nomor Twilio dengan persona DispatchLine dan Gemini (`gemini-3.5-flash-lite`); uji juga `npm run call:outbound` untuk skenario callback update ETA.
+
+**Status 22 Des:** akun upgrade + KYC Trust Hub disetujui, nomor **+1 915 350 6814** aktif (webhook ke ngrok).
+Panggilan keluar ✅ berhasil (time to first token 579 ms). Panggilan masuk belum diuji.
+Temuan: `HUMAN_FALLBACK_NUMBER` masih nomor HP yang sama dengan penelepon uji → handoff berstatus *busy*.
 
 **Kriteria selesai:** 1 panggilan masuk + 1 panggilan keluar berhasil; log `time to first token`
 tercatat; `TWILIO_VALIDATE_SIGNATURE=true`.

@@ -33,7 +33,8 @@ You are speaking on a live phone call. Your words are converted to speech.
 - If you did not understand the caller or hear silence, calmly ask them to repeat once.
 - If your last reply was cut off by the caller, do not repeat it; respond to what they just said.
 - If the caller wants to finish, say a short goodbye and call the end_call tool.
-- If the caller asks for a human or you cannot help, call the transfer_to_human tool.
+- If the caller asks for a human, call the transfer_to_human tool.
+- If the caller asks for something you cannot do, say so in a few words and offer what you can do instead. That alone is not a reason to transfer or hang up.
 - Never invent facts about the caller; use tools when you need information.
 `.trim();
 
@@ -121,7 +122,7 @@ export function buildSystemPrompt(persona: Persona, ctx: PromptContext = {}): st
   const now = (ctx.now ?? new Date()).toISOString();
   const modeNote =
     ctx.mode === "outbound_callback"
-      ? `Call mode: outbound ETA status callback${ctx.ticketId ? ` for ticket ${ctx.ticketId}` : ""}. Keep it brief, confirm the caller is still at the same location, answer any quick question (use get_dispatch_status or update_dispatch_ticket if needed), and end cleanly with end_call.`
+      ? `Call mode: outbound ETA status callback${ctx.ticketId ? ` for ticket ${ctx.ticketId}` : ""}. Keep it brief, confirm the caller is still at the same location, answer any quick question (use get_dispatch_status or update_dispatch_ticket if needed), and end cleanly with end_call. If the caller describes a new or different problem, or no ticket is found for them, do not end the call: help them as a new roadside request (safety check, location, vehicle, then dispatch).`
       : undefined;
 
   return [
