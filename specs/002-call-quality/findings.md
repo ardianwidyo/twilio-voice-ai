@@ -106,3 +106,25 @@ they have moved. Rehearsal found three problems on the outbound path:
 
 After the fixes: **8/8** scenarios passed, ETA consistent ("about 20 minutes") across the callback.
 Reminder recoveries are shown as `recovered:` in the rehearsal output instead of failures.
+
+## Earlier hedge: `LLM_FALLBACK_AFTER_MS` 4000 → 2500
+
+**2026-12-22.** The first real outbound calls had Gemini time to first token of 4–10 s on most turns
+(the backups are Gemini too, so a busy period slows every model). Full rehearsal, 4 runs alternating the
+two values so both saw the same Gemini conditions:
+
+| Run | Stall limit | Turns | Median TTFT | p90 | Max | Turns > 4 s | Timeouts | Failed scenarios |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 4000 | 18 | 3.9 s | 7.9 s | 10.4 s | 9 | 1 | 2 |
+| 1 | 2500 | 21 | 3.0 s | 4.8 s | 8.1 s | 6 | 0 | 0 |
+| 2 | 4000 | 19 | 2.2 s | 6.7 s | 9.0 s | 3 | 2 | 2 |
+| 2 | 2500 | 22 | 1.4 s | 4.4 s | 6.0 s | 4 | 1 | 2 |
+
+2500 ms wins on median, p90, max, timeouts (3 → 1) and failed scenarios (4 → 2). Cost: more hedges
+(14 → 24 stalls raced), i.e. more requests against the per-model free quota; no extra rate-limit
+errors were seen. Default stays 4000 in code; `.env` and the Cloud Run deploy set 2500.
+
+Remaining failures with 2500: a timeout where every model was slower than 8 s, and one **mid-stream
+503** ("Got it" was spoken, then Gemini returned `UNAVAILABLE`). A switch after output has started is
+deliberately not done (the caller already heard part of the reply), so the fallback line played. Gemini
+was slow overall during these runs (medians 1.4–3.9 s against 579 ms on the second real call that morning).
