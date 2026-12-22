@@ -8,6 +8,8 @@ const config = loadConfig();
 const provider = createProvider(config, {
   onFallback: (from, to, err) =>
     app.log.warn({ from, to, reason: fallbackReason(err) }, "llm switching to backup model"),
+  onRacerError: (model, err) =>
+    app.log.error({ model, err: err instanceof Error ? err.message : String(err) }, "llm backup failed; still waiting on another model"),
 });
 const app = await buildServer({ config, provider });
 

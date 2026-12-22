@@ -27,6 +27,8 @@ export class StallError extends Error {
 export interface FallbackOptions {
   /** Called each time another model is brought in (out of capacity or stalled), so it shows up in logs. */
   onFallback?: (from: string, to: string, err: unknown) => void;
+  /** Called when a model fails for a reason other than capacity while another model is still running. */
+  onRacerError?: (model: string, err: unknown) => void;
   /** How long a model that ran out of capacity or lost a stall race is tried last instead of first. */
   cooldownMs?: number;
   /**
@@ -119,9 +121,17 @@ export class FallbackProvider implements LlmProvider {
       }
 
       racers.splice(racers.indexOf(outcome.racer), 1);
-      if (req.signal.aborted || !isCapacityError(outcome.err)) {
+      if (req.signal.aborted) {
         racers.forEach(cancel);
         throw outcome.err;
+      }
+      if (!isCapacityError(outcome.err)) {
+        // Another model may still be working on this turn (e.g. a backup with a bad key failed
+        // while the main model was only slow): keep waiting for it instead of failing the turn.
+        if (racers.length === 0) throw outcome.err;
+        this.coolDown(outcome.racer.provider);
+        this.opts.onRacerError?.(outcome.racer.provider.model, outcome.err);
+        continue;
       }
       this.coolDown(outcome.racer.provider);
       if (racers.length > 0) continue; // another model is still working on it

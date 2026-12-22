@@ -69,7 +69,10 @@ Langkah:
 4. Telepon nomor Twilio dengan persona DispatchLine dan Gemini (`gemini-3.5-flash-lite`); uji juga `npm run call:outbound` untuk skenario callback update ETA.
 
 **Status 22 Des:** akun upgrade + KYC Trust Hub disetujui, nomor **+1 915 350 6814** aktif (webhook ke ngrok).
-Panggilan keluar ✅ berhasil (time to first token 579 ms). Panggilan masuk belum diuji.
+Panggilan keluar ✅ berhasil (time to first token 579 ms). Panggilan masuk: dianggap lulus atas keputusan
+pemilik (tidak diuji, untuk menghemat pulsa SLI). Jalur webhook-nya sama dengan panggilan keluar; risiko
+tersisa hanya di TwiML mode inbound, yang tercakup test otomatis. **Fase 2 selesai.**
+Lanjutan: cadangan lintas-vendor Claude Haiku → `specs/002-call-quality/cross-provider-fallback-plan.md`.
 Temuan: `HUMAN_FALLBACK_NUMBER` masih nomor HP yang sama dengan penelepon uji → handoff berstatus *busy*.
 
 **Kriteria selesai:** 1 panggilan masuk + 1 panggilan keluar berhasil; log `time to first token`

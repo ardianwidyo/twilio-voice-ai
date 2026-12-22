@@ -5,6 +5,8 @@ const bool = z
   .enum(["true", "false", "1", "0"])
   .transform((v) => v === "true" || v === "1");
 
+export const LLM_PROVIDERS = ["anthropic", "gemini", "deepseek", "openai", "mock"] as const;
+
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().positive().default(8080),
   HOST: z.string().default("0.0.0.0"),
@@ -26,11 +28,12 @@ const EnvSchema = z.object({
   /** Optional E.164 number to transfer to when the agent hands off to a human. */
   HUMAN_FALLBACK_NUMBER: z.string().optional(),
 
-  LLM_PROVIDER: z.enum(["anthropic", "gemini", "deepseek", "openai", "mock"]).default("anthropic"),
+  LLM_PROVIDER: z.enum(LLM_PROVIDERS).default("anthropic"),
   LLM_MODEL: z.string().optional(),
   /**
-   * Comma-separated backup models of the same provider, tried in order when the main model is
-   * rate limited (free-tier quotas are per model), e.g. "gemini-3.1-flash-lite,gemini-2.5-flash-lite".
+   * Comma-separated backup models, tried in order when the main model is rate limited or stalls.
+   * A bare name uses LLM_PROVIDER; `provider:model` names another vendor, whose capacity is separate,
+   * e.g. "anthropic:claude-haiku-5-5,gemini-3.1-flash-lite".
    */
   LLM_FALLBACK_MODELS: z
     .string()

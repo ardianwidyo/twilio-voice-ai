@@ -1,6 +1,6 @@
-import { modelFor, type AppConfig } from "../config.js";
+import { LLM_PROVIDERS, modelFor, type AppConfig } from "../config.js";
 import { AnthropicProvider } from "./anthropic.js";
-import { FallbackProvider } from "./fallback.js";
+import { FallbackProvider, type FallbackOptions } from "./fallback.js";
 import { GeminiProvider } from "./gemini.js";
 import { MockProvider } from "./mock.js";
 import { OpenAICompatibleProvider } from "./openai-compatible.js";
@@ -9,21 +9,52 @@ import type { LlmProvider } from "./types.js";
 /** The configured provider, wrapped with rate-limit and stall fallbacks when LLM_FALLBACK_MODELS is set. */
 export function createProvider(
   config: AppConfig,
-  opts: { onFallback?: (from: string, to: string, err: unknown) => void } = {},
+  opts: Pick<FallbackOptions, "onFallback" | "onRacerError"> = {},
 ): LlmProvider {
-  const primary = providerFor(config, modelFor(config));
+  const primary = providerFor(config, config.LLM_PROVIDER, modelFor(config));
   if (config.LLM_PROVIDER === "mock" || config.LLM_FALLBACK_MODELS.length === 0) return primary;
-  const backups = config.LLM_FALLBACK_MODELS.map((model) => providerFor(config, model));
+  const backups = parseFallbackModels(config.LLM_FALLBACK_MODELS, config.LLM_PROVIDER).map((b) =>
+    providerFor(config, b.provider, b.model),
+  );
   return new FallbackProvider([primary, ...backups], {
     onFallback: opts.onFallback,
+    onRacerError: opts.onRacerError,
     stallMs: config.LLM_FALLBACK_AFTER_MS,
   });
 }
 
-function providerFor(config: AppConfig, model: string): LlmProvider {
+type ProviderName = AppConfig["LLM_PROVIDER"];
+
+export interface FallbackModel {
+  provider: ProviderName;
+  model: string;
+}
+
+/**
+ * Reads LLM_FALLBACK_MODELS entries. `provider:model` names a backup from another vendor
+ * (e.g. `anthropic:claude-haiku-5-5`); a bare model name uses the main provider.
+ */
+export function parseFallbackModels(entries: readonly string[], mainProvider: ProviderName): FallbackModel[] {
+  return entries.map((entry) => {
+    const colon = entry.indexOf(":");
+    if (colon < 0) return { provider: mainProvider, model: entry };
+    const provider = entry.slice(0, colon).trim();
+    const model = entry.slice(colon + 1).trim();
+    if (!isProviderName(provider) || !model) {
+      throw new Error(`LLM_FALLBACK_MODELS entry "${entry}": expected <provider>:<model> with provider one of ${LLM_PROVIDERS.join(", ")}`);
+    }
+    return { provider, model };
+  });
+}
+
+function isProviderName(value: string): value is ProviderName {
+  return (LLM_PROVIDERS as readonly string[]).includes(value);
+}
+
+function providerFor(config: AppConfig, provider: ProviderName, model: string): LlmProvider {
   const { LLM_MAX_TOKENS: maxTokens, LLM_TEMPERATURE: temperature } = config;
 
-  switch (config.LLM_PROVIDER) {
+  switch (provider) {
     case "anthropic":
       // Current Claude models choose their own sampling; temperature is not sent.
       return new AnthropicProvider(required(config.ANTHROPIC_API_KEY, "ANTHROPIC_API_KEY"), model, maxTokens);
@@ -51,7 +82,7 @@ function providerFor(config: AppConfig, model: string): LlmProvider {
 }
 
 function required(value: string | undefined, name: string): string {
-  if (!value) throw new Error(`${name} is required for the selected LLM_PROVIDER`);
+  if (!value) throw new Error(`${name} is required for the selected LLM_PROVIDER or an LLM_FALLBACK_MODELS entry`);
   return value;
 }
 

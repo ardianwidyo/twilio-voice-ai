@@ -54,11 +54,19 @@ echo "→ Syncing secrets"
 upsert_secret gemini-api-key "$GEMINI_API_KEY"
 upsert_secret twilio-auth-token "$TWILIO_AUTH_TOKEN"
 upsert_secret outbound-call-token "$OUTBOUND_CALL_TOKEN"
+SECRET_IDS=(gemini-api-key twilio-auth-token outbound-call-token)
+SECRETS="GEMINI_API_KEY=gemini-api-key:latest,TWILIO_AUTH_TOKEN=twilio-auth-token:latest,OUTBOUND_CALL_TOKEN=outbound-call-token:latest"
+# Optional: Claude as a cross-vendor backup model (LLM_FALLBACK_MODELS=anthropic:claude-haiku-5-5,...).
+if [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
+  upsert_secret anthropic-api-key "$ANTHROPIC_API_KEY"
+  SECRET_IDS+=(anthropic-api-key)
+  SECRETS+=",ANTHROPIC_API_KEY=anthropic-api-key:latest"
+fi
 
 # Let the Cloud Run runtime service account read them.
 PROJECT_NUMBER="$("${GCLOUD[@]}" projects describe "$GCP_PROJECT" --format='value(projectNumber)')"
 RUNTIME_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
-for id in gemini-api-key twilio-auth-token outbound-call-token; do
+for id in "${SECRET_IDS[@]}"; do
   "${GCLOUD[@]}" secrets add-iam-policy-binding "$id" \
     --member="serviceAccount:${RUNTIME_SA}" --role=roles/secretmanager.secretAccessor >/dev/null
 done
@@ -66,7 +74,7 @@ done
 # "^|^" makes gcloud split on "|" so values may contain commas (LLM_FALLBACK_MODELS).
 ENV_VARS="^|^NODE_ENV=production|LLM_PROVIDER=gemini|AGENT_PERSONA=dispatchline|CR_LANGUAGE=en-US"
 ENV_VARS+="|TWILIO_VALIDATE_SIGNATURE=true|TWILIO_ACCOUNT_SID=${TWILIO_ACCOUNT_SID}|TWILIO_PHONE_NUMBER=${TWILIO_PHONE_NUMBER}"
-for optional in LLM_MODEL LLM_FALLBACK_MODELS HUMAN_FALLBACK_NUMBER CR_TTS_PROVIDER CR_VOICE CR_TRANSCRIPTION_PROVIDER; do
+for optional in LLM_MODEL LLM_FALLBACK_MODELS LLM_FALLBACK_AFTER_MS HUMAN_FALLBACK_NUMBER CR_TTS_PROVIDER CR_VOICE CR_TRANSCRIPTION_PROVIDER; do
   if [[ -n "${!optional:-}" ]]; then ENV_VARS+="|${optional}=${!optional}"; fi
 done
 
@@ -77,7 +85,7 @@ echo "→ Building and deploying $SERVICE to $REGION (min instances: $MIN_INSTAN
 "${GCLOUD[@]}" run deploy "$SERVICE" --source . --region "$REGION" \
   --allow-unauthenticated --min-instances "$MIN_INSTANCES" --max-instances 1 --timeout 3600 \
   --set-env-vars "$ENV_VARS" \
-  --set-secrets "GEMINI_API_KEY=gemini-api-key:latest,TWILIO_AUTH_TOKEN=twilio-auth-token:latest,OUTBOUND_CALL_TOKEN=outbound-call-token:latest"
+  --set-secrets "$SECRETS"
 
 URL="$("${GCLOUD[@]}" run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')"
 echo "→ Setting PUBLIC_BASE_URL=$URL"

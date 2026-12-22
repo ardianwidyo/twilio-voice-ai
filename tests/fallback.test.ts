@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FallbackProvider, StallError, fallbackReason, isCapacityError } from "../src/llm/fallback.js";
 import type { ChatRequest, LlmProvider, StreamEvent } from "../src/llm/types.js";
-import { createProvider } from "../src/llm/index.js";
+import { createProvider, parseFallbackModels } from "../src/llm/index.js";
 import { ScriptedProvider, testConfig } from "./helpers.js";
 
 class RateLimitError extends Error {
@@ -121,6 +121,37 @@ describe("createProvider with LLM_FALLBACK_MODELS", () => {
   });
 });
 
+describe("cross-vendor backups (provider:model)", () => {
+  it("reads a provider prefix and gives bare names the main provider", () => {
+    expect(parseFallbackModels(["anthropic:claude-haiku-5-5", "gemini-3.1-flash-lite"], "gemini")).toEqual([
+      { provider: "anthropic", model: "claude-haiku-5-5" },
+      { provider: "gemini", model: "gemini-3.1-flash-lite" },
+    ]);
+  });
+
+  it("rejects an unknown provider prefix", () => {
+    expect(() => parseFallbackModels(["claude:claude-haiku-5-5"], "gemini")).toThrow(/claude/);
+  });
+
+  it("builds a Claude backup behind a Gemini main model", () => {
+    const provider = createProvider(
+      testConfig({
+        LLM_PROVIDER: "gemini",
+        GEMINI_API_KEY: "g-key",
+        ANTHROPIC_API_KEY: "a-key",
+        LLM_FALLBACK_MODELS: "anthropic:claude-haiku-5-5",
+      }),
+    );
+    expect(provider).toBeInstanceOf(FallbackProvider);
+    expect(provider.name).toBe("gemini");
+  });
+
+  it("fails at startup when the backup's provider has no API key", () => {
+    const config = testConfig({ LLM_PROVIDER: "gemini", GEMINI_API_KEY: "g-key", LLM_FALLBACK_MODELS: "anthropic:claude-haiku-5-5" });
+    expect(() => createProvider(config)).toThrow(/ANTHROPIC_API_KEY/);
+  });
+});
+
 describe("FallbackProvider cooldown", () => {
   class FlakyProvider implements LlmProvider {
     readonly name = "flaky";
@@ -227,6 +258,27 @@ describe("FallbackProvider stall hedge", () => {
     const third = new SlowProvider("third", 5);
     const events = await collect(new FallbackProvider([primary, busy, third], { stallMs: 20 }));
     expect(events).toContainEqual({ type: "text", text: "third" });
+  });
+
+  it("keeps waiting for the main model when a hedged backup fails for another reason", async () => {
+    // A backup with a bad API key must not cancel the main model that is still working.
+    class AuthError extends Error {
+      status = 401;
+    }
+    const primary = new SlowProvider("primary", 60);
+    const broken = new FailingProvider("broken", new AuthError("invalid x-api-key"));
+    const events = await collect(new FallbackProvider([primary, broken], { stallMs: 20 }));
+    expect(events).toEqual([{ type: "text", text: "primary" }, { type: "done" }]);
+    expect(primary.aborted).toBe(false);
+  });
+
+  it("rethrows a backup's own error once no other model is still running", async () => {
+    class AuthError extends Error {
+      status = 401;
+    }
+    const primary = new FailingProvider("primary", new RateLimitError("quota"));
+    const broken = new FailingProvider("broken", new AuthError("invalid x-api-key"));
+    await expect(collect(new FallbackProvider([primary, broken]))).rejects.toThrow("invalid x-api-key");
   });
 
   it("gives the last model all the time it needs", async () => {

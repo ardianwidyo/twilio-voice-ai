@@ -58,18 +58,43 @@ export class AnthropicProvider implements LlmProvider {
   }
 }
 
-function toAnthropicMessages(messages: ChatMessage[]): MessageParam[] {
+/**
+ * Anthropic needs tool_use ids that are unique in the conversation and match ^[a-zA-Z0-9_-]+$.
+ * A history written partly by another vendor may break both rules (Gemini's fallback ids restart
+ * at gemini_call_0 every turn), so ids are rewritten and each tool result follows its call.
+ */
+class ToolIdMap {
+  private readonly used = new Set<string>();
+  private readonly current = new Map<string, string>();
+
+  /** A fresh id for a tool call; later results with the same original id point here. */
+  forCall(original: string): string {
+    const base = original.replace(/[^a-zA-Z0-9_-]/g, "_") || "call";
+    let id = base;
+    for (let n = 2; this.used.has(id); n++) id = `${base}_${n}`;
+    this.used.add(id);
+    this.current.set(original, id);
+    return id;
+  }
+
+  forResult(original: string): string {
+    return this.current.get(original) ?? original.replace(/[^a-zA-Z0-9_-]/g, "_");
+  }
+}
+
+export function toAnthropicMessages(messages: ChatMessage[]): MessageParam[] {
   const out: MessageParam[] = [];
+  const ids = new ToolIdMap();
   for (const m of messages) {
     if (m.role === "user") {
       out.push({ role: "user", content: m.content });
     } else if (m.role === "assistant") {
       const content: ContentBlockParam[] = [];
       if (m.content) content.push({ type: "text", text: m.content });
-      for (const c of m.toolCalls ?? []) content.push({ type: "tool_use", id: c.id, name: c.name, input: c.args });
+      for (const c of m.toolCalls ?? []) content.push({ type: "tool_use", id: ids.forCall(c.id), name: c.name, input: c.args });
       if (content.length) out.push({ role: "assistant", content });
     } else {
-      const block = { type: "tool_result" as const, tool_use_id: m.toolCallId, content: m.content };
+      const block = { type: "tool_result" as const, tool_use_id: ids.forResult(m.toolCallId), content: m.content };
       // Consecutive tool results must share one user message.
       const last = out.at(-1);
       if (last?.role === "user" && Array.isArray(last.content) && last.content.every((b) => b.type === "tool_result")) {

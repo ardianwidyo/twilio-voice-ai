@@ -32,6 +32,7 @@ interface TurnLog {
 const config = loadConfig();
 const provider = createProvider(config, {
   onFallback: (from, to, err) => console.log(`    (${fallbackReason(err)} on ${from}, switched to ${to})`),
+  onRacerError: (model, err) => console.log(`    (${model} failed: ${err instanceof Error ? err.message : String(err)})`),
 });
 const store = new DispatchStore(); // shared so a later scenario can look up an earlier ticket
 const filter = process.argv[2]?.toLowerCase();

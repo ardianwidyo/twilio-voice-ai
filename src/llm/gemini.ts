@@ -55,7 +55,14 @@ export class GeminiProvider implements LlmProvider {
   }
 }
 
-function toGeminiContents(messages: ChatMessage[]): Content[] {
+/**
+ * Google's documented placeholder for function calls the API did not generate, such as history
+ * from another vendor's backup model. Gemini 3 rejects (400) a turn whose first function call has
+ * no signature. https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures
+ */
+export const SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator";
+
+export function toGeminiContents(messages: ChatMessage[]): Content[] {
   const out: Content[] = [];
   for (const m of messages) {
     if (m.role === "user") {
@@ -63,12 +70,14 @@ function toGeminiContents(messages: ChatMessage[]): Content[] {
     } else if (m.role === "assistant") {
       const parts: NonNullable<Content["parts"]> = [];
       if (m.content) parts.push({ text: m.content });
-      for (const c of m.toolCalls ?? []) {
+      (m.toolCalls ?? []).forEach((c, i) => {
+        // Gemini signs only the first call of a turn; a foreign first call gets the placeholder.
+        const signature = c.thoughtSignature ?? (i === 0 ? SKIP_THOUGHT_SIGNATURE : undefined);
         parts.push({
           functionCall: { id: c.id, name: c.name, args: c.args },
-          ...(c.thoughtSignature ? { thoughtSignature: c.thoughtSignature } : {}),
+          ...(signature ? { thoughtSignature: signature } : {}),
         });
-      }
+      });
       if (parts.length) out.push({ role: "model", parts });
     } else {
       const part = { functionResponse: { id: m.toolCallId, name: m.name, response: { result: m.content } } };

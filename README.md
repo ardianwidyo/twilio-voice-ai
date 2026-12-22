@@ -35,7 +35,7 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com).
 - **Inbound status lookup & outbound ETA callbacks**: returning callers can check ticket status by ID or phone number, and judges/operators can trigger outbound ETA update calls (`POST /calls/outbound` with optional `ticketId`).
 - **No dead air, no dropped calls**: a short filler line ("One moment, let me check the nearest unit for you.") plays while a lookup runs; a stalled or failing LLM is cut off after `LLM_TIMEOUT_MS` and replaced with a calm fallback line; silent callers are gently reprompted (`SILENCE_REPROMPT_MS`) before a polite goodbye.
 - **Never dispatches to an invented location**: dispatch tools only accept a ZIP code the caller actually said or typed (digits, digit words like "nine four one oh seven", or keypad entry). If the model guesses one, the tool tells it to ask instead.
-- **Survives free-tier rate limits and slowdowns**: list backup models in `LLM_FALLBACK_MODELS`. When the main model returns 429/503 before speaking, the next model answers at once. When it has said nothing after `LLM_FALLBACK_AFTER_MS` (4 s), a backup model is started alongside it and whichever answers first is used, so a slow moment never costs more than waiting. Busy or slower models sit out a short cooldown.
+- **Survives free-tier rate limits and slowdowns**: list backup models in `LLM_FALLBACK_MODELS`. When the main model returns 429/503 before speaking, the next model answers at once. When it has said nothing after `LLM_FALLBACK_AFTER_MS` (4 s), a backup model is started alongside it and whichever answers first is used, so a slow moment never costs more than waiting. Busy or slower models sit out a short cooldown. Backups can come from another vendor (`anthropic:claude-haiku-5-5`), so an outage at one provider is answered from a separate capacity pool; tool calls in the conversation are translated so either model can pick up mid-call.
 - **Says goodbye, then actually hangs up**: if the agent says goodbye without ending the call, the session reminds it to, so the caller never hears "Are you still there?" after a farewell.
 - **One ETA per call**: the callback greeting, status lookup and updates all speak the same remaining ETA (estimate minus time elapsed), never two different numbers.
 - **Emergency human escalation, guaranteed**: reports of injuries, collisions, or unsafe traffic (or pressing `9`) hand off via `transfer_to_human` → `<Dial>`. The 911 advice is enforced in code, not left to the model: every emergency transfer includes it, and if the agent promises a transfer without calling the tool, it is reminded to do so.
@@ -146,7 +146,7 @@ GCP_PROJECT=<your-project-id> ./scripts/deploy-cloudrun.sh   # builds, stores se
 npm run twilio:webhook -- https://<service-url>              # points your Twilio number at it
 ```
 
-The script stores `GEMINI_API_KEY`, `TWILIO_AUTH_TOKEN` and `OUTBOUND_CALL_TOKEN` in Secret Manager,
+The script stores `GEMINI_API_KEY`, `TWILIO_AUTH_TOKEN` and `OUTBOUND_CALL_TOKEN` (plus `ANTHROPIC_API_KEY` when set, for a Claude backup model) in Secret Manager,
 deploys with Gemini + the DispatchLine persona, then sets `PUBLIC_BASE_URL` to the service URL.
 
 - Free by default: `--min-instances 0` scales to zero and stays within the Cloud Run free tier at demo traffic (a billing account must still be linked). The first call after idle has a cold start of a few seconds, well within Twilio's 15 s webhook timeout. Use `MIN_INSTANCES=1` for no cold starts (billed while idle). `--timeout 3600` keeps long calls' WebSockets open.
