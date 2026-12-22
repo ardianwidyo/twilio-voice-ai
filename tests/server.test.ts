@@ -54,6 +54,23 @@ describe("HTTP routes", () => {
     expect(created[0]).toEqual({ to: "+6281234567890", from: "+15550009999", url: "https://example.ngrok.app/voice" });
   });
 
+  it("rings a DispatchLine caller as a fresh triage call when mode is inbound_triage", async () => {
+    const created: Array<{ url: string }> = [];
+    const fakeClient = { calls: { create: async (opts: { url: string }) => (created.push(opts), { sid: "CA_TRIAGE" }) } };
+    const config = testConfig({ OUTBOUND_CALL_TOKEN: "t0ken", TWILIO_PHONE_NUMBER: "+15550009999", AGENT_PERSONA: "dispatchline" });
+    app = await buildServer({ config, provider: new MockProvider(), logger: false, twilioClient: fakeClient as never });
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/calls/outbound",
+      payload: { to: "+6281234567890", mode: "inbound_triage" },
+      headers: { authorization: "Bearer t0ken" },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(created[0]?.url).toBe("https://example.ngrok.app/voice");
+  });
+
   it("dials the human fallback only for live-agent-handoff", () => {
     expect(handoffTwiml(JSON.stringify({ reasonCode: "live-agent-handoff" }), "+15551230000")).toContain("<Dial>+15551230000</Dial>");
     expect(handoffTwiml(JSON.stringify({ reasonCode: "end-call" }), "+15551230000")).toContain("<Hangup/>");
