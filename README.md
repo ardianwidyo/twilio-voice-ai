@@ -139,7 +139,21 @@ curl -X POST "$PUBLIC_BASE_URL/calls/outbound" \
 
 ## Deploy
 
-### Render (free tier, no credit card)
+### Hugging Face Spaces (free Docker SDK, no credit card)
+
+Uses the existing `Dockerfile` (runs as non-root `node` UID 1000, WebSockets supported, sleeps after 48 hours idle):
+
+1. Create a Space at [huggingface.co/new-space](https://huggingface.co/new-space) with **SDK: Docker (Blank)**, **CPU basic (Free)**, **Public**.
+2. Set `app_port: 8080` in the Space's `README.md` YAML front matter (`sdk: docker`, `app_port: 8080`).
+3. In **Settings → Variables and secrets**, add your 5 secrets (`GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OUTBOUND_CALL_TOKEN`) and non-secret variables (`LLM_PROVIDER=gemini`, `LLM_FALLBACK_MODELS=gemini-3.1-flash-lite,gemini-3.5-flash`, `LLM_FALLBACK_AFTER_MS=2500`, `AGENT_PERSONA=dispatchline`, `CR_LANGUAGE=en-US`, `CR_TTS_PROVIDER=ElevenLabs`, `CR_VOICE=XrExE9yKIg1WjnnlVkGX`, `CR_TRANSCRIPTION_PROVIDER=Deepgram`, `TWILIO_VALIDATE_SIGNATURE=true`). `PUBLIC_BASE_URL` is auto-detected from `SPACE_HOST`.
+4. Push this repo (keeping the Space's `README.md` front matter). Keep it awake with a light daily ping to `GET https://<user>-<space>.hf.space/health`.
+5. Point your Twilio number at the live URL:
+
+   ```bash
+   npm run twilio:webhook -- https://<user>-<space>.hf.space
+   ```
+
+### Render (Blueprint alternative)
 
 Uses [`render.yaml`](render.yaml) with the existing `Dockerfile` (single free instance, US East `virginia`, WebSocket supported):
 

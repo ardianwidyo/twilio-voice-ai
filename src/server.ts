@@ -70,6 +70,13 @@ export async function buildServer({
     return twilio.validateRequest(config.TWILIO_AUTH_TOKEN, signature, url, (req.body ?? {}) as Record<string, string>);
   };
 
+  app.get("/", async () => ({
+    ok: true,
+    service: "DispatchLine",
+    health: "/health",
+    ...(config.OUTBOUND_CALL_TOKEN ? { try: "/try" } : {}),
+  }));
+
   app.get("/health", async () => ({
     ok: true,
     provider: provider.name,

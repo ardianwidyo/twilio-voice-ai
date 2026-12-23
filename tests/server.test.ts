@@ -15,6 +15,23 @@ afterEach(async () => {
 });
 
 describe("HTTP routes", () => {
+  it("returns readiness JSON on GET /", async () => {
+    app = await buildServer({ config: testConfig(), provider: new MockProvider(), logger: false });
+    const res = await app.inject({ method: "GET", url: "/" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true, service: "DispatchLine", health: "/health" });
+
+    await app.close();
+    app = await buildServer({
+      config: testConfig({ OUTBOUND_CALL_TOKEN: "t0ken" }),
+      provider: new MockProvider(),
+      logger: false,
+    });
+    const withTry = await app.inject({ method: "GET", url: "/" });
+    expect(withTry.statusCode).toBe(200);
+    expect(withTry.json()).toEqual({ ok: true, service: "DispatchLine", health: "/health", try: "/try" });
+  });
+
   it("returns ConversationRelay TwiML on /voice", async () => {
     app = await buildServer({ config: testConfig(), provider: new MockProvider(), logger: false });
     const res = await app.inject({ method: "POST", url: "/voice", payload: "CallSid=CA1", headers: { "content-type": "application/x-www-form-urlencoded" } });

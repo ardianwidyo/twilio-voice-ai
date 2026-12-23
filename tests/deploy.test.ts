@@ -17,6 +17,20 @@ describe("loadConfig", () => {
     });
     expect(config.PUBLIC_BASE_URL).toBe("https://custom.example.com");
   });
+
+  it("falls back to Hugging Face SPACE_HOST when PUBLIC_BASE_URL is unset", () => {
+    const config = loadConfig({ SPACE_HOST: "user-dispatchline.hf.space" });
+    expect(config.PUBLIC_BASE_URL).toBe("https://user-dispatchline.hf.space");
+    expect(configWarnings(config).join(" ")).not.toContain("PUBLIC_BASE_URL");
+  });
+
+  it("prefers explicit PUBLIC_BASE_URL over SPACE_HOST", () => {
+    const config = loadConfig({
+      PUBLIC_BASE_URL: "https://custom.example.com",
+      SPACE_HOST: "user-dispatchline.hf.space",
+    });
+    expect(config.PUBLIC_BASE_URL).toBe("https://custom.example.com");
+  });
 });
 
 describe("configWarnings", () => {
