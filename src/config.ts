@@ -91,6 +91,9 @@ export const DEFAULT_MODELS: Record<AppConfig["LLM_PROVIDER"], string> = {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   // Treat empty strings in .env as "unset".
   const cleaned = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v !== ""));
+  if (!cleaned.PUBLIC_BASE_URL && cleaned.RENDER_EXTERNAL_URL) {
+    cleaned.PUBLIC_BASE_URL = cleaned.RENDER_EXTERNAL_URL;
+  }
   const parsed = EnvSchema.safeParse(cleaned);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`).join("\n");

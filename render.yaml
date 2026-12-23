@@ -1,0 +1,42 @@
+# Render Blueprint — free Web Service (no credit card required).
+# Dashboard -> New -> Blueprint -> select this repo, then fill the prompted secrets.
+# Keep-alive: ping GET https://<service>.onrender.com/health every 10 min (e.g. UptimeRobot or
+# cron-job.org) so Render's 15-minute free-tier spin-down does not hit Twilio's 15 s webhook timeout.
+services:
+  - type: web
+    name: dispatchline
+    runtime: docker
+    plan: free
+    region: virginia
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_FALLBACK_MODELS
+        value: gemini-3.1-flash-lite,gemini-3.5-flash
+      - key: LLM_FALLBACK_AFTER_MS
+        value: "2500"
+      - key: AGENT_PERSONA
+        value: dispatchline
+      - key: CR_LANGUAGE
+        value: en-US
+      - key: CR_TTS_PROVIDER
+        value: ElevenLabs
+      - key: CR_VOICE
+        value: XrExE9yKIg1WjnnlVkGX
+      - key: CR_TRANSCRIPTION_PROVIDER
+        value: Deepgram
+      - key: TWILIO_VALIDATE_SIGNATURE
+        value: "true"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_PHONE_NUMBER
+        sync: false
+      - key: OUTBOUND_CALL_TOKEN
+        sync: false

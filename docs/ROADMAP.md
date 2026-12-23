@@ -18,7 +18,7 @@ sebelum kriteria selesai terpenuhi, kecuali fase yang ditandai *paralel*.
 | 2 | 6–20 Des *(paralel)* | Akun & nomor Twilio | Panggilan nyata pertama berhasil (Gemini + `en-US`) | ⏳ Menunggu |
 | 3 | 11 Des–3 Jan | Fitur inti | Persona DispatchLine + tools dispatch nyata + test | 🔄 Kode & test siap (tinggal uji panggilan nyata) |
 | 4 | 4–12 Jan | Kualitas percakapan | Latensi < 1 dtk, barge-in, DTMF, error fallback mulus | 🔄 Kode & test siap (tinggal 10 panggilan uji nyata) |
-| 5 | 13–17 Jan | Deploy | Cloud Run 24/7 siap ditelepon juri | 🔄 Skrip siap (tinggal jalankan dengan akun GCP + Twilio) |
+| 5 | 13–17 Jan | Deploy | Server publik 24/7 (Render Free) siap ditelepon juri | 🔄 Blueprint `render.yaml` siap (tinggal buat service di Render + webhook) |
 | 6 | 18–24 Jan | Submission | Video < 3 mnt, README, form Devpost terkirim | 🔄 Repo & README siap (tinggal nomor, video, form Devpost) |
 | – | 25 Jan | Cadangan | Tidak ada pekerjaan baru | – |
 
@@ -129,11 +129,19 @@ eskalasi darurat) lolos; catat temuan di `specs/002-*/`.
 ## Fase 5 — Deploy (13–17 Jan)
 **Tujuan:** juri bisa menelepon DispatchLine kapan saja tanpa laptop menyala.
 
+> **Catatan (23 Des):** Beralih dari Google Cloud Run ke **Render Free Web Service** (gratis tanpa
+> kartu kredit, memakai `Dockerfile` yang sama). Akun GCP pribadi `ardianwidyo@gmail.com` belum
+> memiliki project dengan billing aktif (`dispatchline-hackathon` tanpa billing; `astral-loader-zs67z`
+> adalah project terkelola Google tanpa izin deploy). Skrip Cloud Run (`scripts/deploy-cloudrun.sh`)
+> tetap tersedia sebagai alternatif jika nanti ada billing GCP.
+
 Langkah:
-1. ✅ (otomatis) `GCP_PROJECT=<id> ./scripts/deploy-cloudrun.sh` — menyimpan secret di Secret Manager, deploy dengan `--min-instances 0` (gratis, free tier; `MIN_INSTANCES=1` agar tanpa cold start tapi berbayar) `--max-instances 1 --timeout 3600`, set `PUBLIC_BASE_URL`, cek `/health`. `--max-instances 1` wajib karena tiket disimpan in-memory.
-2. ✅ (otomatis) `npm run twilio:webhook -- <URL Cloud Run>` mengarahkan webhook nomor Twilio. Peringatan konfigurasi berbahaya kini muncul di log saat startup.
-3. Uji panggilan masuk & keluar ke URL produksi; pantau log latensi.
-4. Pastikan saldo Twilio & kuota Gemini API cukup sampai pengumuman (19 Feb 2027).
+1. ✅ (siap) `render.yaml` Blueprint + fallback otomatis `RENDER_EXTERNAL_URL` → `PUBLIC_BASE_URL` di `src/config.ts` (sudah di-push ke `main`).
+2. Buat service di Render (`https://dashboard.render.com/blueprints` → **New Blueprint Instance** → pilih repo `ardianwidyo/twilio-voice-ai`), isi 5 secret dari `.env` (`GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OUTBOUND_CALL_TOKEN`).
+3. Pasang ping keep-alive gratis ke `GET https://<service>.onrender.com/health` tiap 10 menit (UptimeRobot / cron-job.org) agar Render Free (750 jam/bulan, tidur setelah 15 mnt idle) tidak cold-start saat Twilio memanggil webhook.
+4. Jalankan `npm run twilio:webhook -- https://<service>.onrender.com` dan verifikasi `/health`, `/try`, serta `403`/`401` pada endpoint terproteksi.
+5. Uji 3 panggilan masuk & keluar ke URL produksi dari jaringan berbeda; pantau log latensi.
+6. ✅ Saldo Twilio sudah dicek (23 Des 2026): **`$25.00 USD`**; pastikan kuota Gemini API tetap cukup sampai pengumuman (19 Feb 2027).
 
 **Kriteria selesai:** 3 panggilan ke produksi berhasil dari jaringan berbeda; `/health` OK.
 

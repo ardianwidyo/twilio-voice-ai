@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { configWarnings } from "../src/config.js";
+import { configWarnings, loadConfig } from "../src/config.js";
 import { pointNumberAtServer, type NumberDirectory } from "../scripts/lib/webhook.js";
 import { testConfig } from "./helpers.js";
+
+describe("loadConfig", () => {
+  it("falls back to RENDER_EXTERNAL_URL when PUBLIC_BASE_URL is unset", () => {
+    const config = loadConfig({ RENDER_EXTERNAL_URL: "https://dispatchline.onrender.com" });
+    expect(config.PUBLIC_BASE_URL).toBe("https://dispatchline.onrender.com");
+    expect(configWarnings(config).join(" ")).not.toContain("PUBLIC_BASE_URL");
+  });
+
+  it("prefers explicit PUBLIC_BASE_URL over RENDER_EXTERNAL_URL", () => {
+    const config = loadConfig({
+      PUBLIC_BASE_URL: "https://custom.example.com",
+      RENDER_EXTERNAL_URL: "https://dispatchline.onrender.com",
+    });
+    expect(config.PUBLIC_BASE_URL).toBe("https://custom.example.com");
+  });
+});
 
 describe("configWarnings", () => {
   it("returns no warnings for a complete production config", () => {

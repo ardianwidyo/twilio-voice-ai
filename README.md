@@ -137,7 +137,22 @@ curl -X POST "$PUBLIC_BASE_URL/calls/outbound" \
 | `openai` | `OPENAI_API_KEY` (+ `OPENAI_BASE_URL` for other compatible APIs) | `gpt-5-mini` |
 | `mock` | – | offline echo for tests |
 
-## Deploy (Google Cloud Run example)
+## Deploy
+
+### Render (free tier, no credit card)
+
+Uses [`render.yaml`](render.yaml) with the existing `Dockerfile` (single free instance, US East `virginia`, WebSocket supported):
+
+1. Open [Render Blueprints](https://dashboard.render.com/blueprints), sign in with GitHub, and select this repository.
+2. Fill the 5 prompted secrets from your `.env` (`GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OUTBOUND_CALL_TOKEN`). `PUBLIC_BASE_URL` is auto-detected from Render's `RENDER_EXTERNAL_URL` (explicit `PUBLIC_BASE_URL` still takes precedence).
+3. Keep the free service awake within the 750 free hrs/month allowance (744 hrs in a 31-day month) by pinging `GET https://<service-url>/health` every 10 minutes (e.g. UptimeRobot or cron-job.org), since Render free instances spin down after 15 minutes idle (30–60 s cold start exceeds Twilio's 15 s webhook timeout).
+4. Point your Twilio number at the live URL:
+
+   ```bash
+   npm run twilio:webhook -- https://<service-url>
+   ```
+
+### Google Cloud Run
 
 One command, with your `.env` filled in (`GEMINI_API_KEY`, Twilio credentials, `OUTBOUND_CALL_TOKEN`):
 
