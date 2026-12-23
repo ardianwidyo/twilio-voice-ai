@@ -114,7 +114,9 @@ Checklist:
 - [x] Kalimat pengisi singkat sebelum tool ("One moment, let me check the nearest unit for you…") — `AgentTool.filler`, otomatis bila model memanggil tool tanpa bicara; tidak diucapkan bila tool menolak (mis. ZIP belum diberikan)
 - [x] Interupsi (barge-in) di tengah jawaban terasa wajar; agent langsung menangkap koreksi lokasi tanpa mengulang kalimat yang dipotong — riwayat dipangkas ke yang terdengar + aturan VOICE_RULES "jangan ulangi"
 - [x] Ucapan tidak jelas / hening → agent bertanya ulang dengan tenang dan sopan — `SILENCE_REPROMPT_MS` (default 15 dtk), maks `SILENCE_MAX_REPROMPTS` lalu pamit
-- [ ] Pilihan suara TTS (`CR_TTS_PROVIDER` / `CR_VOICE`) yang hangat & tenang untuk dispatcher `en-US`
+- [x] Pilihan suara TTS (`CR_TTS_PROVIDER` / `CR_VOICE`) yang hangat & tenang untuk dispatcher `en-US` — ElevenLabs
+  Matilda (`CR_VOICE=XrExE9yKIg1WjnnlVkGX`); dinyatakan lulus oleh pemilik (23 Des) tanpa panggilan uji,
+  jadi dengarkan sekali di telepon sebelum rekaman demo
 - [x] LLM error/timeout → kalimat fallback aman, panggilan tidak putus — `LLM_TIMEOUT_MS` (default 8 dtk) memotong LLM macet → `FALLBACK_LINE`
 - [ ] Handoff ke manusia (`HUMAN_FALLBACK_NUMBER`) untuk skenario cedera/darurat diuji — tercakup test otomatis; uji nyata menunggu Fase 2
 - [x] `/speckit-checklist` untuk review akhir — spec + matriks uji: `specs/002-call-quality/`

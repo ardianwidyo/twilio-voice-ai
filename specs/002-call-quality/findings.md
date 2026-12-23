@@ -128,3 +128,21 @@ Remaining failures with 2500: a timeout where every model was slower than 8 s, a
 503** ("Got it" was spoken, then Gemini returned `UNAVAILABLE`). A switch after output has started is
 deliberately not done (the caller already heard part of the reply), so the fallback line played. Gemini
 was slow overall during these runs (medians 1.4–3.9 s against 579 ms on the second real call that morning).
+
+## Thinking level and free-tier quota
+
+**2026-12-23.** Real DispatchLine system prompt and tools, two caller turns, 6 requests per model and
+variant, interleaved. Time to first text or tool call:
+
+| Model | Default thinking: median / max | `thinkingLevel: minimal`: median / max | Thought tokens |
+|---|---|---|---|
+| `gemini-3.5-flash-lite` | 919 / 1104 ms | 791 / 891 ms | 0 in both |
+| `gemini-3.1-flash-lite` | 739 / 1249 ms | 826 / 1089 ms | 0 in both |
+| `gemini-3.5-flash` | no result (503, abort, 429) | one result, 992 ms | — |
+
+- **Thinking is not the cause of slow turns** on the flash-lite models, so the adapter stays as it is.
+- With Gemini healthy, both flash-lite models meet the ±1 s first-token target. The 4–10 s turns seen
+  on 2026-12-22 are Gemini capacity, not prompt size or settings.
+- **The API key is on the free tier.** The 429 names `generate_content_free_tier_requests`, 5 requests
+  per minute, for `gemini-3.5-flash` (reported by the API as `gemini-3.6-flash`). As a second backup it
+  drops out after a few turns, and concurrent judge calls would hit the other models' limits too.
