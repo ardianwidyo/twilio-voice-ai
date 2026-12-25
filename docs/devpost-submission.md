@@ -149,7 +149,7 @@ DispatchLine is a roadside assistance dispatcher you can call.
 ## Built with
 
 twilio, conversationrelay, twilio-voice, gemini, typescript, node.js, fastify, websockets, zod,
-vitest, ngrok
+vitest, neon, postgresql
 
 ## Built during the submission period
 

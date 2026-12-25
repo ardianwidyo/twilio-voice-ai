@@ -7,10 +7,12 @@ const { VoiceResponse } = twilio.twiml;
 export interface RelayTwimlOptions {
   greetingOverride?: string;
   customParameters?: Record<string, string>;
+  /** Path of the relay WebSocket. Defaults to /relay. */
+  relayPath?: string;
 }
 
-export function wsUrlFrom(publicBaseUrl: string): string {
-  return publicBaseUrl.replace(/^http/, "ws").replace(/\/$/, "") + "/relay";
+export function wsUrlFrom(publicBaseUrl: string, path = "/relay"): string {
+  return publicBaseUrl.replace(/^http/, "ws").replace(/\/$/, "") + path;
 }
 
 /** TwiML that connects the call to our WebSocket through ConversationRelay. */
@@ -24,7 +26,7 @@ export function conversationRelayTwiml(
   const connect = response.connect({ action: `${publicBaseUrl.replace(/\/$/, "")}/voice/handoff` });
   const hints = config.CR_HINTS || persona.hints;
   const relay = connect.conversationRelay({
-    url: wsUrlFrom(publicBaseUrl),
+    url: wsUrlFrom(publicBaseUrl, opts.relayPath),
     welcomeGreeting: opts.greetingOverride ?? persona.greeting,
     language: config.CR_LANGUAGE,
     ttsProvider: config.CR_TTS_PROVIDER,
@@ -40,6 +42,16 @@ export function conversationRelayTwiml(
       if (value) relay.parameter({ name, value });
     }
   }
+  return response.toString();
+}
+
+/** Spoken when no more calls can be taken; keeps the 911 advice for anyone in danger. */
+export function atCapacityTwiml(): string {
+  const response = new VoiceResponse();
+  response.say(
+    "Sorry, Dispatch Line can't take calls right now. If anyone is hurt or in danger, please hang up and dial 911. Goodbye.",
+  );
+  response.hangup();
   return response.toString();
 }
 

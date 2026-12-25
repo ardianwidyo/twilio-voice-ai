@@ -18,7 +18,7 @@ sebelum kriteria selesai terpenuhi, kecuali fase yang ditandai *paralel*.
 | 2 | 6–20 Des *(paralel)* | Akun & nomor Twilio | Panggilan nyata pertama berhasil (Gemini + `en-US`) | ✅ Selesai (panggilan masuk belum diuji) |
 | 3 | 11 Des–3 Jan | Fitur inti | Persona DispatchLine + tools dispatch nyata + test | ✅ Selesai (dinyatakan lulus oleh pemilik) |
 | 4 | 4–12 Jan | Kualitas percakapan | Latensi < 1 dtk, barge-in, DTMF, error fallback mulus | 🔄 Kode & test siap (tinggal 10 panggilan uji nyata) |
-| 5 | 13–17 Jan | Deploy | Server publik 24/7 (Hugging Face Spaces) siap ditelepon juri | 🔄 Kode siap HF Spaces (tinggal buat Space + push + webhook) |
+| 5 | 13–17 Jan | Deploy | Server publik 24/7 (Neon Functions) siap ditelepon juri | 🔄 Kode & project Neon siap (tinggal deploy dengan secret + webhook) |
 | 6 | 18–24 Jan | Submission | Video < 3 mnt, README, form Devpost terkirim | 🔄 Repo & README siap (tinggal nomor, video, form Devpost) |
 | – | 25 Jan | Cadangan | Tidak ada pekerjaan baru | – |
 
@@ -129,18 +129,17 @@ eskalasi darurat) lolos; catat temuan di `specs/002-*/`.
 ## Fase 5 — Deploy (13–17 Jan)
 **Tujuan:** juri bisa menelepon DispatchLine kapan saja tanpa laptop menyala.
 
-> **Catatan (23 Des):** Beralih ke **Hugging Face Spaces (Docker SDK, CPU basic Free)** — gratis
-> tanpa kartu kredit (2 vCPU / 16 GB RAM, WebSocket aktif, baru tidur setelah 48 jam idle).
-> GCP pribadi belum punya billing aktif (`dispatchline-hackathon`), dan Render meminta verifikasi
-> kartu kredit (`Add Card`) saat membuat Blueprint. `render.yaml` dan `scripts/deploy-cloudrun.sh`
-> tetap tersedia sebagai alternatif.
+> **Catatan (25 Des):** Host produksi adalah **Neon Functions** (US East, project `dispatchline`).
+> Hugging Face ternyata mewajibkan PRO untuk Docker Space (error 402), dan Render mewajibkan kartu
+> bahkan untuk paket Free (error 402). Batas biaya DispatchLine: < $1/bulan, lewat 240 menit panggilan per
+> bulan, maks. 10 menit per panggilan, dan kuota database 15 jam aktif per bulan.
 
 Langkah:
-1. ✅ (siap) `Dockerfile` non-root (`USER node`, UID 1000), fallback otomatis `SPACE_HOST` → `PUBLIC_BASE_URL` di `src/config.ts`, dan route kesiapan `GET /` di `src/server.ts`.
-2. Buat Space baru di `https://huggingface.co/new-space` → **SDK: Docker (Blank)**, **CPU basic (Free)**, **Public** (mis. `dispatchline`).
-3. Di **Settings → Variables and secrets**, isi 6 secret dari `.env` (`GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OUTBOUND_CALL_TOKEN`, `HUMAN_FALLBACK_NUMBER` — tanpa yang terakhir, transfer darurat ke manusia tidak aktif; pakai nomor yang berbeda dari HP penelepon) dan variabel non-rahasia (`LLM_PROVIDER`, `LLM_FALLBACK_MODELS`, `LLM_FALLBACK_AFTER_MS`, `AGENT_PERSONA`, `CR_LANGUAGE`, `CR_TTS_PROVIDER`, `CR_VOICE`, `CR_TRANSCRIPTION_PROVIDER`, `TWILIO_VALIDATE_SIGNATURE`).
-4. Push kode ke repo Space dengan `app_port: 8080` di front matter `README.md` Space, lalu jalankan `npm run twilio:webhook -- https://<user>-<space>.hf.space` dan verifikasi `/health`, `/try`, serta `403`/`401`.
-5. Pasang ping harian ringan ke `GET https://<user>-<space>.hf.space/health` agar Space tidak tidur setelah 48 jam idle.
+1. ✅ Adaptor Neon (`src/neon/`), konfigurasi `neon.ts`, tabel Postgres, dan test.
+2. ✅ Project Neon `dispatchline` dibuat, dengan kuota.
+3. Isi `.env` di laptop (6 secret, termasuk `HUMAN_FALLBACK_NUMBER` yang berbeda dari HP penelepon), lalu `npm run deploy:neon`.
+4. `npm run twilio:webhook -- https://<url-function>`, lalu verifikasi `/health`, `/try`, serta `403`/`401`.
+5. Pantau pemakaian di Neon Console; jatah menit direset tiap tanggal 1 (UTC).
 6. Uji 3 panggilan masuk & keluar ke URL produksi dari jaringan berbeda; pantau log latensi.
 7. ✅ Saldo Twilio sudah dicek (23 Des 2026): **`$25.00 USD`**; pastikan kuota Gemini API tetap cukup sampai pengumuman (19 Feb 2027).
 

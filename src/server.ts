@@ -9,13 +9,25 @@ import { getPersona, outboundCallbackParameters } from "./agent/personas.js";
 import { defaultTools, dispatchTools } from "./agent/tools.js";
 import { DispatchStore, maskPhone } from "./dispatch/store.js";
 import type { LlmProvider } from "./llm/types.js";
-import { parseInbound } from "./relay/protocol.js";
-import { CallSession } from "./relay/session.js";
+import { openRelayConnection } from "./relay/connection.js";
+import type { CallSession } from "./relay/session.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { TRY_PAGE_CSP, tryPageHtml } from "./try-page.js";
-import { conversationRelayTwiml, handoffTwiml } from "./twiml.js";
+import { atCapacityTwiml, conversationRelayTwiml, handoffTwiml } from "./twiml.js";
 
 const HOUR_MS = 60 * 60 * 1000;
+
+/** What a serverless host adds: state shared between instances and a cap on call time. */
+export interface HostHooks {
+  /** Path of the relay WebSocket for the next call. Defaults to /relay. */
+  relayPath?: () => string;
+  /** False when no more calls may start (monthly budget used up). */
+  canStartCall?: () => Promise<boolean>;
+  /** Loads tickets written by other instances into `dispatchStore`. */
+  syncTickets?: () => Promise<void>;
+  /** Replaces the in-memory hourly outbound limiter. */
+  takeOutbound?: () => Promise<boolean>;
+}
 
 export interface BuildOptions {
   config: AppConfig;
@@ -25,6 +37,7 @@ export interface BuildOptions {
   /** Inject a DispatchStore in tests. */
   dispatchStore?: DispatchStore;
   logger?: boolean | object;
+  host?: HostHooks;
 }
 
 export async function buildServer({
@@ -33,6 +46,7 @@ export async function buildServer({
   twilioClient,
   dispatchStore,
   logger,
+  host = {},
 }: BuildOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: logger ?? {
@@ -53,6 +67,24 @@ export async function buildServer({
       ? dispatchTools({ store, humanFallback })
       : defaultTools({ humanFallback });
   const activeSessions = new Set<CallSession>();
+
+  /** Fails closed: without a readable budget there is no limit on cost. */
+  const canStartCall = async (req: FastifyRequest): Promise<boolean> => {
+    if (!host.canStartCall) return true;
+    try {
+      return await host.canStartCall();
+    } catch (err) {
+      req.log.error({ err: String(err) }, "call budget check failed");
+      return false;
+    }
+  };
+  const syncTickets = async (req: FastifyRequest): Promise<void> => {
+    try {
+      await host.syncTickets?.();
+    } catch (err) {
+      req.log.error({ err: String(err) }, "ticket sync failed");
+    }
+  };
 
   /** Base URL Twilio used to reach us (needed for wss:// URL and signature checks). */
   const baseUrl = (req: FastifyRequest): string =>
@@ -88,20 +120,26 @@ export async function buildServer({
   // Twilio "A call comes in" webhook (and the URL used for outbound calls).
   app.post("/voice", async (req, reply) => {
     if (!verifyTwilio(req)) return reply.code(403).send("Invalid Twilio signature");
+    if (!(await canStartCall(req))) {
+      req.log.warn("call refused: monthly call budget used up or unreadable");
+      return reply.type("text/xml").send(atCapacityTwiml());
+    }
+    const relayPath = host.relayPath?.();
     const query = (req.query ?? {}) as Record<string, string | undefined>;
     const mode = query.mode === "outbound_callback" ? "outbound_callback" : undefined;
     const ticketId = query.ticketId?.trim() || undefined;
 
     if (mode === "outbound_callback") {
+      if (ticketId) await syncTickets(req);
       const ticket = ticketId ? store.getById(ticketId) : undefined;
       const customParameters = outboundCallbackParameters(ticket, ticketId);
       const greetingOverride = customParameters.greeting;
       return reply
         .type("text/xml")
-        .send(conversationRelayTwiml(config, persona, baseUrl(req), { greetingOverride, customParameters }));
+        .send(conversationRelayTwiml(config, persona, baseUrl(req), { greetingOverride, customParameters, relayPath }));
     }
 
-    return reply.type("text/xml").send(conversationRelayTwiml(config, persona, baseUrl(req)));
+    return reply.type("text/xml").send(conversationRelayTwiml(config, persona, baseUrl(req), { relayPath }));
   });
 
   // <Connect action>: called after the ConversationRelay session ends.
@@ -147,13 +185,17 @@ export async function buildServer({
       return reply.code(500).send({ error: "Twilio credentials or TWILIO_PHONE_NUMBER missing" });
     }
 
-    if (!outboundLimiter.tryTake()) {
+    if (!(await canStartCall(req))) {
+      return reply.code(429).send({ error: "This month's call time is used up." });
+    }
+    if (!(host.takeOutbound ? await host.takeOutbound() : outboundLimiter.tryTake())) {
       req.log.warn("outbound call limit reached");
       return reply.code(429).send({ error: "Call limit reached for this hour. Please try again later." });
     }
 
     const effectiveMode =
       parsed.data.mode ?? (persona.key === "dispatchline" ? "outbound_callback" : undefined);
+    if (effectiveMode === "outbound_callback") await syncTickets(req);
     const matchedTicketId =
       parsed.data.ticketId?.toUpperCase() ??
       (effectiveMode === "outbound_callback" ? store.getActiveByCaller(parsed.data.to)?.ticketId : undefined);
@@ -182,40 +224,21 @@ export async function buildServer({
 
   // ConversationRelay WebSocket.
   app.get("/relay", { websocket: true }, (socket, req) => {
-    const session = new CallSession({
+    const relay = openRelayConnection({
+      config,
       provider,
       persona,
       tools,
-      dtmfFlushMs: config.DTMF_FLUSH_MS,
-      llmTimeoutMs: config.LLM_TIMEOUT_MS,
-      silenceTimeoutMs: config.SILENCE_REPROMPT_MS,
-      maxSilenceReprompts: config.SILENCE_MAX_REPROMPTS,
       logger: req.log,
       send: (msg) => {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));
       },
     });
-    activeSessions.add(session);
-
-    socket.on("message", (data) => {
-      const msg = parseInbound(data.toString());
-      if (!msg) return req.log.warn({ data: data.toString().slice(0, 200) }, "ignoring malformed relay message");
-      // Shape only, never the transcript text: enough to tell "Twilio sent nothing" from "partials only".
-      req.log.debug(
-        {
-          type: msg.type,
-          ...(msg.type === "prompt" ? { last: msg.last, chars: msg.voicePrompt.length, lang: msg.lang } : {}),
-        },
-        "relay message",
-      );
-      // Not awaited on purpose: an `interrupt` must be handled while a reply is still streaming.
-      void session.handle(msg);
-    });
-
+    activeSessions.add(relay.session);
+    socket.on("message", (data) => relay.onMessage(data.toString()));
     socket.on("close", () => {
-      activeSessions.delete(session);
-      void session.close();
-      req.log.info({ callSid: session.callSid }, "relay socket closed");
+      activeSessions.delete(relay.session);
+      relay.onClose();
     });
   });
 

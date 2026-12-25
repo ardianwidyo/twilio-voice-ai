@@ -85,6 +85,7 @@ sequenceDiagram
 | `src/agent/personas.ts` | Who the agent is + voice rules |
 | `src/agent/tools.ts` | Tools the agent can call (including DispatchLine triage, ticket, and status tools) |
 | `src/dispatch/*` | Local fleet matcher, `DispatchStore` (`DL-XXXX` tickets), and `maskPhone()` helper |
+| `src/neon/*`, `neon.ts` | Neon Functions host: request adapter, Postgres state, call-time budget |
 | `src/twiml.ts` | TwiML builders (including outbound callback greetings and `<Parameter>` tags) |
 
 ## Quick start (offline, no keys)
@@ -139,7 +140,26 @@ curl -X POST "$PUBLIC_BASE_URL/calls/outbound" \
 
 ## Deploy
 
-### Hugging Face Spaces (free Docker SDK, no credit card)
+### Neon Functions (used for the demo)
+
+Runs `src/neon/function.ts` in AWS US East next to a small Postgres database, with nothing to keep awake.
+Neon is a serverless host, so tickets, the outbound call cap and the call-time budget live in Postgres.
+
+```bash
+# .env needs GEMINI_API_KEY, the three TWILIO_* values, OUTBOUND_CALL_TOKEN and HUMAN_FALLBACK_NUMBER
+npm run deploy:neon                                   # opens a browser login the first time, prints the URL
+npm run twilio:webhook -- https://<function-url>      # points your Twilio number at it
+```
+
+For your own Neon project, change the project ID in `package.json` and run `src/neon/schema.sql` once.
+
+Cost control: new calls are refused with a spoken 911 notice after `MONTHLY_CALL_MINUTES` (240) in a
+calendar month, one call lasts at most `MAX_CALL_MINUTES` (10), and the relay socket opens only with a
+short-lived token from a signature-checked webhook. The project also has a 15-hour monthly database quota.
+At Neon's Launch rates that is about $0.40 for functions plus $0.40 for the database at most, excluding
+charges from unsolicited web traffic.
+
+### Hugging Face Spaces (Docker SDK, needs a PRO subscription)
 
 Uses the existing `Dockerfile` (runs as non-root `node` UID 1000, WebSockets supported, sleeps after 48 hours idle):
 
@@ -155,7 +175,7 @@ Uses the existing `Dockerfile` (runs as non-root `node` UID 1000, WebSockets sup
 
 ### Render (Blueprint alternative)
 
-Uses [`render.yaml`](render.yaml) with the existing `Dockerfile` (single free instance, US East `virginia`, WebSocket supported):
+Uses [`render.yaml`](render.yaml) with the existing `Dockerfile` (single free instance, US East `virginia`, WebSocket supported; Render asks for a payment card even on the free plan):
 
 1. Open [Render Blueprints](https://dashboard.render.com/blueprints), sign in with GitHub, and select this repository.
 2. Fill the 6 prompted secrets from your `.env` (`GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OUTBOUND_CALL_TOKEN`, `HUMAN_FALLBACK_NUMBER`). `PUBLIC_BASE_URL` is auto-detected from Render's `RENDER_EXTERNAL_URL` (explicit `PUBLIC_BASE_URL` still takes precedence).
@@ -212,6 +232,7 @@ Every commit in this repository was made after the submission period opened (1 D
    (`docs/architecture.svg`), Devpost submission text (`docs/devpost-submission.md`).
 8. **Outbound callback rehearsal** — two callback scenarios; fixes: one consistent remaining ETA,
    a spoken goodbye always ends the call, the ticket's own ZIP is accepted on updates.
+9. **Serverless hosting** — Neon Functions adapter with Postgres-backed tickets and a monthly call-time budget.
 
 ## License
 

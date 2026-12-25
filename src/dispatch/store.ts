@@ -52,12 +52,31 @@ export function maskPhone(phone?: string): string {
   return `***${trimmed.slice(-4)}`;
 }
 
+export interface DispatchStoreOptions {
+  /** Tickets to start with (oldest first). */
+  tickets?: DispatchTicket[];
+  /** Supplies unique ticket numbers when several instances share one database. */
+  takeNumber?: () => number;
+  /** Called with each created or updated ticket. */
+  onSave?: (ticket: DispatchTicket) => void;
+}
+
 export class DispatchStore {
   private readonly tickets = new Map<string, DispatchTicket>();
   private nextSeq = 1001;
 
-  constructor(private readonly filePath?: string) {
+  constructor(
+    private readonly filePath?: string,
+    private readonly options: DispatchStoreOptions = {},
+  ) {
     if (filePath) this.loadFromDisk(filePath);
+    if (options.tickets) this.replaceAll(options.tickets);
+  }
+
+  /** Swaps the tickets in memory for a fresh copy (oldest first). */
+  replaceAll(tickets: readonly DispatchTicket[]): void {
+    this.tickets.clear();
+    for (const t of tickets) this.tickets.set(t.ticketId, t);
   }
 
   createTicket(input: CreateTicketInput): CreateTicketResult {
@@ -78,7 +97,7 @@ export class DispatchStore {
 
     const match = findNearestUnit(zip, input.serviceType);
     const now = new Date().toISOString();
-    const ticketId = `DL-${this.nextSeq++}`;
+    const ticketId = `DL-${this.options.takeNumber?.() ?? this.nextSeq++}`;
     const ticket: DispatchTicket = {
       ticketId,
       callerPhone: input.callerPhone,
@@ -99,6 +118,7 @@ export class DispatchStore {
 
     this.tickets.set(ticketId, ticket);
     this.saveToDisk();
+    this.options.onSave?.(ticket);
     return { ok: true, ticket, highDemand: match.highDemand };
   }
 
@@ -155,6 +175,7 @@ export class DispatchStore {
 
     this.tickets.set(key, updated);
     this.saveToDisk();
+    this.options.onSave?.(updated);
     return updated;
   }
 

@@ -5,6 +5,9 @@ const bool = z
   .enum(["true", "false", "1", "0"])
   .transform((v) => v === "true" || v === "1");
 
+/** Function slug in neon.ts; part of the public URL. */
+export const NEON_FUNCTION_SLUG = "dispatchline";
+
 export const LLM_PROVIDERS = ["anthropic", "gemini", "deepseek", "openai", "mock"] as const;
 
 const EnvSchema = z.object({
@@ -75,6 +78,11 @@ const EnvSchema = z.object({
   SILENCE_REPROMPT_MS: z.coerce.number().int().min(0).default(15000),
   /** Reprompts before hanging up on a silent caller. */
   SILENCE_MAX_REPROMPTS: z.coerce.number().int().min(0).max(5).default(2),
+
+  /** Neon only: total call time allowed per calendar month (UTC), which caps the hosting bill. */
+  MONTHLY_CALL_MINUTES: z.coerce.number().int().positive().default(240),
+  /** Neon only: longest single call. Must stay under Neon's 15-minute waitUntil limit. */
+  MAX_CALL_MINUTES: z.coerce.number().int().min(1).max(14).default(10),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema>;
@@ -96,6 +104,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       cleaned.PUBLIC_BASE_URL = cleaned.RENDER_EXTERNAL_URL;
     } else if (cleaned.SPACE_HOST) {
       cleaned.PUBLIC_BASE_URL = `https://${cleaned.SPACE_HOST.replace(/^https?:\/\//, "")}`;
+    } else if (cleaned.NEON_BRANCH_ID && cleaned.NEON_FUNCTION_HOST_SUFFIX) {
+      cleaned.PUBLIC_BASE_URL = `https://${cleaned.NEON_BRANCH_ID}-${NEON_FUNCTION_SLUG}${cleaned.NEON_FUNCTION_HOST_SUFFIX}`;
     }
   }
   const parsed = EnvSchema.safeParse(cleaned);
