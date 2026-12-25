@@ -40,3 +40,6 @@ services:
         sync: false
       - key: OUTBOUND_CALL_TOKEN
         sync: false
+      # Person who receives emergency transfers; without it callers only get 911 advice.
+      - key: HUMAN_FALLBACK_NUMBER
+        sync: false

@@ -70,7 +70,7 @@ DispatchLine is a roadside assistance dispatcher you can call.
 - **Keypad input**: DTMF digits are buffered into a 5-digit ZIP code; single digits work as quick
   answers (`1` = safe, `9` = emergency).
 - **TypeScript, Node 22, Vitest.** 100+ offline tests drive whole calls with scripted model
-  responses, plus a rehearsal harness (`npm run rehearse`) that plays six demo calls against the
+  responses, plus a rehearsal harness (`npm run rehearse`) that plays eight demo calls against the
   real model and checks which tools it called and what it said.
 - Built spec-first with GitHub Spec Kit (`specs/001-dispatchline`, `specs/002-call-quality`).
 
@@ -86,7 +86,7 @@ DispatchLine is a roadside assistance dispatcher you can call.
   was not carried out triggers a reminder to the model.
 - **Free-tier latency and quotas.** The free Gemini tier allows a few requests per minute per model
   and sometimes takes many seconds to answer. We added backup models: on a rate-limit error the next
-  model answers at once, and when a model is silent for 4 seconds a backup is started alongside it
+  model answers at once, and when a model is silent for 2.5 seconds a backup is started alongside it
   and the first answer wins. We measured each variant against the real model before keeping it.
 - **Turn-taking details.** Not repeating a sentence the caller cut off, not playing a "one moment"
   filler before a lookup that is about to be refused, and not hanging up on a caller who speaks

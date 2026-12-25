@@ -15,8 +15,8 @@ sebelum kriteria selesai terpenuhi, kecuali fase yang ditandai *paralel*.
 |---|---|---|---|---|
 | 0 | 5 Des | Fondasi | Repo, `.env` mock, `npm test` (16/16), `typecheck` | ✅ Selesai |
 | 1 | 6–10 Des | Ide & spesifikasi | `specs/001-dispatchline/spec.md` | ✅ Selesai |
-| 2 | 6–20 Des *(paralel)* | Akun & nomor Twilio | Panggilan nyata pertama berhasil (Gemini + `en-US`) | ⏳ Menunggu |
-| 3 | 11 Des–3 Jan | Fitur inti | Persona DispatchLine + tools dispatch nyata + test | 🔄 Kode & test siap (tinggal uji panggilan nyata) |
+| 2 | 6–20 Des *(paralel)* | Akun & nomor Twilio | Panggilan nyata pertama berhasil (Gemini + `en-US`) | ✅ Selesai (panggilan masuk belum diuji) |
+| 3 | 11 Des–3 Jan | Fitur inti | Persona DispatchLine + tools dispatch nyata + test | ✅ Selesai (dinyatakan lulus oleh pemilik) |
 | 4 | 4–12 Jan | Kualitas percakapan | Latensi < 1 dtk, barge-in, DTMF, error fallback mulus | 🔄 Kode & test siap (tinggal 10 panggilan uji nyata) |
 | 5 | 13–17 Jan | Deploy | Server publik 24/7 (Hugging Face Spaces) siap ditelepon juri | 🔄 Kode siap HF Spaces (tinggal buat Space + push + webhook) |
 | 6 | 18–24 Jan | Submission | Video < 3 mnt, README, form Devpost terkirim | 🔄 Repo & README siap (tinggal nomor, video, form Devpost) |
@@ -42,7 +42,7 @@ Langkah:
    - **Penelepon**: Pengendara yang mengalami kendala di jalan (ban bocor, aki soak, mesin mogok, kehabisan bahan bakar, terkunci di luar mobil).
    - **Masalah**: Saat panik/terburu-buru di pinggir jalan, menu IVR panjang membuang waktu dan membuat frustrasi.
    - **Panggilan sukses**: Dalam < 2 menit, agent memverifikasi keselamatan penelepon, mengumpulkan jenis masalah & lokasi (suara + DTMF kode pos 5 digit), mengecek ketersediaan unit derek terdekat, membuat tiket dispatch dengan ETA nyata, dan mengonfirmasi nomor tiket (serta mendukung cek status & outbound callback update ETA).
-   - **Data/tool inti**: `check_nearest_tow_unit`, `create_dispatch_ticket`, `get_dispatch_status`, `request_status_callback` (plus `transfer_to_human` untuk kondisi darurat/cedera dan `end_call`).
+   - **Data/tool inti**: `check_nearest_tow_unit`, `create_dispatch_ticket`, `get_dispatch_status`, `update_dispatch_ticket` (plus `transfer_to_human` untuk kondisi darurat/cedera dan `end_call`).
 3. Jalankan `/speckit-specify`:
    ```
    /speckit-specify Build DispatchLine, an AI roadside assistance dispatcher on this ConversationRelay foundation.
@@ -138,7 +138,7 @@ eskalasi darurat) lolos; catat temuan di `specs/002-*/`.
 Langkah:
 1. ✅ (siap) `Dockerfile` non-root (`USER node`, UID 1000), fallback otomatis `SPACE_HOST` → `PUBLIC_BASE_URL` di `src/config.ts`, dan route kesiapan `GET /` di `src/server.ts`.
 2. Buat Space baru di `https://huggingface.co/new-space` → **SDK: Docker (Blank)**, **CPU basic (Free)**, **Public** (mis. `dispatchline`).
-3. Di **Settings → Variables and secrets**, isi 5 secret dari `.env` (`GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OUTBOUND_CALL_TOKEN`) dan variabel non-rahasia (`LLM_PROVIDER`, `LLM_FALLBACK_MODELS`, `LLM_FALLBACK_AFTER_MS`, `AGENT_PERSONA`, `CR_LANGUAGE`, `CR_TTS_PROVIDER`, `CR_VOICE`, `CR_TRANSCRIPTION_PROVIDER`, `TWILIO_VALIDATE_SIGNATURE`).
+3. Di **Settings → Variables and secrets**, isi 6 secret dari `.env` (`GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OUTBOUND_CALL_TOKEN`, `HUMAN_FALLBACK_NUMBER` — tanpa yang terakhir, transfer darurat ke manusia tidak aktif; pakai nomor yang berbeda dari HP penelepon) dan variabel non-rahasia (`LLM_PROVIDER`, `LLM_FALLBACK_MODELS`, `LLM_FALLBACK_AFTER_MS`, `AGENT_PERSONA`, `CR_LANGUAGE`, `CR_TTS_PROVIDER`, `CR_VOICE`, `CR_TRANSCRIPTION_PROVIDER`, `TWILIO_VALIDATE_SIGNATURE`).
 4. Push kode ke repo Space dengan `app_port: 8080` di front matter `README.md` Space, lalu jalankan `npm run twilio:webhook -- https://<user>-<space>.hf.space` dan verifikasi `/health`, `/try`, serta `403`/`401`.
 5. Pasang ping harian ringan ke `GET https://<user>-<space>.hf.space/health` agar Space tidak tidur setelah 48 jam idle.
 6. Uji 3 panggilan masuk & keluar ke URL produksi dari jaringan berbeda; pantau log latensi.

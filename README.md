@@ -145,7 +145,7 @@ Uses the existing `Dockerfile` (runs as non-root `node` UID 1000, WebSockets sup
 
 1. Create a Space at [huggingface.co/new-space](https://huggingface.co/new-space) with **SDK: Docker (Blank)**, **CPU basic (Free)**, **Public**.
 2. Set `app_port: 8080` in the Space's `README.md` YAML front matter (`sdk: docker`, `app_port: 8080`).
-3. In **Settings → Variables and secrets**, add your 5 secrets (`GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OUTBOUND_CALL_TOKEN`) and non-secret variables (`LLM_PROVIDER=gemini`, `LLM_FALLBACK_MODELS=gemini-3.1-flash-lite,gemini-3.5-flash`, `LLM_FALLBACK_AFTER_MS=2500`, `AGENT_PERSONA=dispatchline`, `CR_LANGUAGE=en-US`, `CR_TTS_PROVIDER=ElevenLabs`, `CR_VOICE=XrExE9yKIg1WjnnlVkGX`, `CR_TRANSCRIPTION_PROVIDER=Deepgram`, `TWILIO_VALIDATE_SIGNATURE=true`). `PUBLIC_BASE_URL` is auto-detected from `SPACE_HOST`.
+3. In **Settings → Variables and secrets**, add your 6 secrets (`GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OUTBOUND_CALL_TOKEN`, and `HUMAN_FALLBACK_NUMBER`, without which emergency calls get 911 advice but no transfer to a person) and non-secret variables (`LLM_PROVIDER=gemini`, `LLM_FALLBACK_MODELS=gemini-3.1-flash-lite,gemini-3.5-flash`, `LLM_FALLBACK_AFTER_MS=2500`, `AGENT_PERSONA=dispatchline`, `CR_LANGUAGE=en-US`, `CR_TTS_PROVIDER=ElevenLabs`, `CR_VOICE=XrExE9yKIg1WjnnlVkGX`, `CR_TRANSCRIPTION_PROVIDER=Deepgram`, `TWILIO_VALIDATE_SIGNATURE=true`). `PUBLIC_BASE_URL` is auto-detected from `SPACE_HOST`.
 4. Push this repo (keeping the Space's `README.md` front matter). Keep it awake with a light daily ping to `GET https://<user>-<space>.hf.space/health`.
 5. Point your Twilio number at the live URL:
 
@@ -158,7 +158,7 @@ Uses the existing `Dockerfile` (runs as non-root `node` UID 1000, WebSockets sup
 Uses [`render.yaml`](render.yaml) with the existing `Dockerfile` (single free instance, US East `virginia`, WebSocket supported):
 
 1. Open [Render Blueprints](https://dashboard.render.com/blueprints), sign in with GitHub, and select this repository.
-2. Fill the 5 prompted secrets from your `.env` (`GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OUTBOUND_CALL_TOKEN`). `PUBLIC_BASE_URL` is auto-detected from Render's `RENDER_EXTERNAL_URL` (explicit `PUBLIC_BASE_URL` still takes precedence).
+2. Fill the 6 prompted secrets from your `.env` (`GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OUTBOUND_CALL_TOKEN`, `HUMAN_FALLBACK_NUMBER`). `PUBLIC_BASE_URL` is auto-detected from Render's `RENDER_EXTERNAL_URL` (explicit `PUBLIC_BASE_URL` still takes precedence).
 3. Keep the free service awake within the 750 free hrs/month allowance (744 hrs in a 31-day month) by pinging `GET https://<service-url>/health` every 10 minutes (e.g. UptimeRobot or cron-job.org), since Render free instances spin down after 15 minutes idle (30–60 s cold start exceeds Twilio's 15 s webhook timeout).
 4. Point your Twilio number at the live URL:
 
