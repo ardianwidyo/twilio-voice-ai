@@ -139,7 +139,8 @@ Langkah:
 2. ✅ Project Neon `dispatchline` dibuat, dengan kuota.
 3. ✅ (26 Des) Isi `.env` di laptop (6 secret, termasuk `HUMAN_FALLBACK_NUMBER` yang berbeda dari HP penelepon), lalu `npm run deploy:neon`. Tanpa laptop: isi GitHub Secrets, lalu jalankan workflow **Deploy to Neon** (langkah 4 ikut otomatis).
 4. ✅ (26 Des) `npm run twilio:webhook -- https://br-round-leaf-blnhaeyq-dispatchline.compute.c-17.us-east-1.aws.neon.tech`; `/health`, `/try`, `403`/`401`, dan satu percakapan simulasi bertanda tangan Twilio sudah diverifikasi.
-   Token pertama saat itu ±3,2 dtk karena Gemini lambat dan model cadangan dipakai; ukur lagi sebelum rekaman demo.
+   Token pertama saat itu ±3,2 dtk karena Gemini lambat dan model cadangan dipakai; diukur lagi setelah pulih: median ±1 dtk (7 giliran).
+   Skenario demo (keypad, barge-in, cek status, darurat, tombol 9) lulus di produksi tanpa telepon; lihat `specs/002-call-quality/findings.md`.
 5. Pantau pemakaian di Neon Console; jatah menit direset tiap tanggal 1 (UTC).
 6. Uji 3 panggilan masuk & keluar ke URL produksi dari jaringan berbeda; pantau log latensi.
 7. ✅ Saldo Twilio sudah dicek (23 Des 2026): **`$25.00 USD`**; pastikan kuota Gemini API tetap cukup sampai pengumuman (19 Feb 2027).

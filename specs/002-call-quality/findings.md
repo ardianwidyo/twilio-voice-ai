@@ -146,3 +146,21 @@ variant, interleaved. Time to first text or tool call:
 - **The API key is on the free tier.** The 429 names `generate_content_free_tier_requests`, 5 requests
   per minute, for `gemini-3.5-flash` (reported by the API as `gemini-3.6-flash`). As a second backup it
   drops out after a few turns, and concurrent judge calls would hit the other models' limits too.
+
+## Production check without a phone (Neon Functions)
+
+**2026-12-26.** Signed `/voice` webhook plus relay WebSocket against the live service, client in Indonesia,
+real Gemini. This covers everything except Twilio's own speech-to-text, voice and audio path, so the
+real-call table above stays open.
+
+| Scenario | Result |
+|---|---|
+| Flat tire, ZIP `94107` on the keypad, confirm | Ticket `DL-1003` created and read back |
+| Barge-in: "Sorry, it's exit 44, not 42" | Correction used, and saved on the ticket |
+| Status on a second call from the same number | Ticket found in Postgres, exit 44 and ETA spoken, clean goodbye |
+| Injured passenger | 911 advice, then `<Dial>` TwiML to the fallback number after about 11 s (the line is spoken first) |
+| Press `9` | 911 advice, then the same transfer after about 10 s |
+
+Time to first token over 7 turns: median 990 ms, range 747–1345 ms, network from Indonesia included.
+About an hour earlier the same service took about 3.2 s per turn while Gemini was slow, so check Gemini
+right before recording the demo.
