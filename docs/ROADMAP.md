@@ -18,8 +18,8 @@ sebelum kriteria selesai terpenuhi, kecuali fase yang ditandai *paralel*.
 | 2 | 6–20 Des *(paralel)* | Akun & nomor Twilio | Panggilan nyata pertama berhasil (Gemini + `en-US`) | ✅ Selesai (panggilan masuk belum diuji) |
 | 3 | 11 Des–3 Jan | Fitur inti | Persona DispatchLine + tools dispatch nyata + test | ✅ Selesai (dinyatakan lulus oleh pemilik) |
 | 4 | 4–12 Jan | Kualitas percakapan | Latensi < 1 dtk, barge-in, DTMF, error fallback mulus | 🔄 Kode & test siap (tinggal 10 panggilan uji nyata) |
-| 5 | 13–17 Jan | Deploy | Server publik 24/7 (Neon Functions) siap ditelepon juri | 🔄 Kode & project Neon siap (tinggal deploy dengan secret + webhook) |
-| 6 | 18–24 Jan | Submission | Video < 3 mnt, README, form Devpost terkirim | 🔄 Repo & README siap (tinggal nomor, video, form Devpost) |
+| 5 | 13–17 Jan | Deploy | Server publik 24/7 (Neon Functions) siap ditelepon juri | 🔄 Online di Neon, webhook terpasang (tinggal 3 panggilan uji nyata) |
+| 6 | 18–24 Jan | Submission | Video < 3 mnt, README, form Devpost terkirim | 🔄 Repo & README siap (tinggal video, form Devpost) |
 | – | 25 Jan | Cadangan | Tidak ada pekerjaan baru | – |
 
 ---
@@ -137,8 +137,9 @@ eskalasi darurat) lolos; catat temuan di `specs/002-*/`.
 Langkah:
 1. ✅ Adaptor Neon (`src/neon/`), konfigurasi `neon.ts`, tabel Postgres, dan test.
 2. ✅ Project Neon `dispatchline` dibuat, dengan kuota.
-3. Isi `.env` di laptop (6 secret, termasuk `HUMAN_FALLBACK_NUMBER` yang berbeda dari HP penelepon), lalu `npm run deploy:neon`. Tanpa laptop: isi GitHub Secrets, lalu jalankan workflow **Deploy to Neon** (langkah 4 ikut otomatis).
-4. `npm run twilio:webhook -- https://<url-function>`, lalu verifikasi `/health`, `/try`, serta `403`/`401`.
+3. ✅ (26 Des) Isi `.env` di laptop (6 secret, termasuk `HUMAN_FALLBACK_NUMBER` yang berbeda dari HP penelepon), lalu `npm run deploy:neon`. Tanpa laptop: isi GitHub Secrets, lalu jalankan workflow **Deploy to Neon** (langkah 4 ikut otomatis).
+4. ✅ (26 Des) `npm run twilio:webhook -- https://br-round-leaf-blnhaeyq-dispatchline.compute.c-17.us-east-1.aws.neon.tech`; `/health`, `/try`, `403`/`401`, dan satu percakapan simulasi bertanda tangan Twilio sudah diverifikasi.
+   Token pertama saat itu ±3,2 dtk karena Gemini lambat dan model cadangan dipakai; ukur lagi sebelum rekaman demo.
 5. Pantau pemakaian di Neon Console; jatah menit direset tiap tanggal 1 (UTC).
 6. Uji 3 panggilan masuk & keluar ke URL produksi dari jaringan berbeda; pantau log latensi.
 7. ✅ Saldo Twilio sudah dicek (23 Des 2026): **`$25.00 USD`**; pastikan kuota Gemini API tetap cukup sampai pengumuman (19 Feb 2027).
@@ -148,10 +149,10 @@ Langkah:
 ## Fase 6 — Submission (18–24 Jan)
 Checklist (lihat juga `docs/hackathon-brief.md`):
 - [x] Repo GitHub **public**, LICENSE MIT terdeteksi di panel *About* — sudah public, MIT terdeteksi GitHub
-- [ ] README: deskripsi DispatchLine, fitur, nomor telepon, diagram arsitektur, cara setup, cara memicu outbound call — ✅ semua bagian ada termasuk "Try it (for judges)"; **tinggal isi nomor telepon & URL layanan**
+- [x] README: deskripsi DispatchLine, fitur, nomor telepon, diagram arsitektur, cara setup, cara memicu outbound call — ✅ semua bagian ada termasuk "Try it (for judges)", nomor & URL layanan terisi
 - [x] Penjelasan apa yang dibangun selama periode lomba — README "Built during the submission period"
 - [ ] Video demo < 3 menit di YouTube (public), memperlihatkan panggilan nyata DispatchLine (inbound + barge-in + DTMF + outbound callback), tanpa musik berhak cipta — naskah: `docs/demo-video-script.md`
-- [ ] Form Devpost: deskripsi, link repo, link video, nomor telepon, Track 1 — draf teks siap di `docs/devpost-submission.md` (tinggal nomor & link video)
+- [ ] Form Devpost: deskripsi, link repo, link video, nomor telepon, Track 1 — draf teks siap di `docs/devpost-submission.md` (tinggal link video & kode akses juri)
 - [ ] Kirim paling lambat **24 Jan** (buffer 1 hari)
 
 **Kriteria selesai:** status submission di Devpost "Submitted" dan nomor masih aktif.

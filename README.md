@@ -6,7 +6,7 @@ OpenAI-compatible model.
 
 Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com).
 
-> 📞 **Call DispatchLine:** `+X XXX XXX XXXX` *(fill in before submitting)*
+> 📞 **Call DispatchLine:** **+1 915 350 6814**
 
 ## Try it (for judges)
 
@@ -17,12 +17,12 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com).
    - Stay silent for a while — it checks whether you're still there.
    - Say someone is injured (or press `9`) — it advises 911 and hands off to a human right away.
    - Call back and ask *"What's the status of my ticket?"* — it finds your ticket by your phone number.
-2. **Or let DispatchLine call you**: open `https://<service-url>/try`, enter your number and the
+2. **Or let DispatchLine call you**: open <https://br-round-leaf-blnhaeyq-dispatchline.compute.c-17.us-east-1.aws.neon.tech/try>, enter your number and the
    access code from the submission's testing instructions, and press **Call me**. The same trigger
    with `curl`:
 
    ```bash
-   curl -X POST "https://<service-url>/calls/outbound" \
+   curl -X POST "https://br-round-leaf-blnhaeyq-dispatchline.compute.c-17.us-east-1.aws.neon.tech/calls/outbound" \
      -H "Authorization: Bearer <OUTBOUND_CALL_TOKEN>" -H "Content-Type: application/json" \
      -d '{"to":"+1XXXXXXXXXX"}'
    ```

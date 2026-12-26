@@ -13,7 +13,7 @@ panggilan). Semua dialog di bawah dalam `en-US`.
 | 1:20–1:50 | Terminal `npm run call:outbound -- +1… DL-1001` | **Outbound ETA callback**: HP berdering, agent menyebut tiket + ETA, "Are you still in the same spot?" |
 | 1:50–2:20 | HP | **Eskalasi darurat**: "My passenger is hurt" → saran 911 + transfer ke manusia. |
 | 2:20–2:45 | Log `time to first token` + `/health` | Teknis singkat: streaming token, latensi, filler, timeout fallback, reprompt hening, deploy Neon Functions. |
-| 2:45–2:55 | Nomor telepon + URL repo | "Call it yourself: <nomor>. Code on GitHub, MIT licensed." |
+| 2:45–2:55 | Nomor telepon + URL repo | "Call it yourself: +1 915 350 6814. Code on GitHub, MIT licensed." |
 
 ## Tips rekaman
 - Latih alur 2–3× dulu; gunakan ZIP dan lokasi yang sama tiap take agar ETA konsisten (fleet deterministik).

@@ -1,7 +1,7 @@
 # Devpost submission draft — DispatchLine
 
-Paste-ready text for the Devpost project page. Fill the two placeholders before the deadline
-(25 Jan 2027, 5 PM PT): **phone number** and **YouTube video link**.
+Paste-ready text for the Devpost project page. Fill the remaining placeholders before the deadline
+(25 Jan 2027, 5 PM PT): **YouTube video link** and, in the private testing instructions, the **access code**.
 
 ---
 
@@ -19,8 +19,8 @@ Track 1 — The Voice AI Agent
 
 ## Try it out
 
-- Phone number: `+X XXX XXX XXXX` *(fill in)*
-- Judge callback page: `https://<service-url>/try` *(fill in)*
+- Phone number: +1 915 350 6814
+- Judge callback page: https://br-round-leaf-blnhaeyq-dispatchline.compute.c-17.us-east-1.aws.neon.tech/try
 - GitHub: https://github.com/ardianwidyo/twilio-voice-ai
 - Demo video: *(YouTube link, fill in)*
 
@@ -120,12 +120,12 @@ DispatchLine is a roadside assistance dispatcher you can call.
 
 ## Additional info (for judges, not public)
 
-**Working demo URL:** `https://<service-url>/try`
+**Working demo URL:** https://br-round-leaf-blnhaeyq-dispatchline.compute.c-17.us-east-1.aws.neon.tech/try
 
 **Testing instructions:**
 
-> Call `+X XXX XXX XXXX` and say you are stranded, e.g. "I have a flat tire on I-95 near exit 42".
-> Or open `https://<service-url>/try`, enter your phone number with country code and the access
+> Call +1 915 350 6814 and say you are stranded, e.g. "I have a flat tire on I-95 near exit 42".
+> Or open https://br-round-leaf-blnhaeyq-dispatchline.compute.c-17.us-east-1.aws.neon.tech/try, enter your phone number with country code and the access
 > code `<OUTBOUND_CALL_TOKEN>`, and press **Call me**: DispatchLine calls you within seconds
 > (up to 10 calls per hour). Worth trying: type your ZIP on the keypad, interrupt to correct your
 > location, stay silent, or say someone is hurt (or press 9) to hear the 911 advice and human handoff.
