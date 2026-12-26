@@ -137,7 +137,7 @@ eskalasi darurat) lolos; catat temuan di `specs/002-*/`.
 Langkah:
 1. ✅ Adaptor Neon (`src/neon/`), konfigurasi `neon.ts`, tabel Postgres, dan test.
 2. ✅ Project Neon `dispatchline` dibuat, dengan kuota.
-3. Isi `.env` di laptop (6 secret, termasuk `HUMAN_FALLBACK_NUMBER` yang berbeda dari HP penelepon), lalu `npm run deploy:neon`.
+3. Isi `.env` di laptop (6 secret, termasuk `HUMAN_FALLBACK_NUMBER` yang berbeda dari HP penelepon), lalu `npm run deploy:neon`. Tanpa laptop: isi GitHub Secrets, lalu jalankan workflow **Deploy to Neon** (langkah 4 ikut otomatis).
 4. `npm run twilio:webhook -- https://<url-function>`, lalu verifikasi `/health`, `/try`, serta `403`/`401`.
 5. Pantau pemakaian di Neon Console; jatah menit direset tiap tanggal 1 (UTC).
 6. Uji 3 panggilan masuk & keluar ke URL produksi dari jaringan berbeda; pantau log latensi.

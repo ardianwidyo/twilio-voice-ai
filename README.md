@@ -151,7 +151,10 @@ npm run deploy:neon                                   # opens a browser login th
 npm run twilio:webhook -- https://<function-url>      # points your Twilio number at it
 ```
 
-For your own Neon project, change the project ID in `package.json` and run `src/neon/schema.sql` once.
+Without a computer: add the same values plus `NEON_API_KEY` as GitHub repository secrets, then run
+**Actions → Deploy to Neon**. It deploys, checks the live service and sets the Twilio webhook.
+
+For your own Neon project, change the project ID in `package.json` and `.github/workflows/deploy-neon.yml` and run `src/neon/schema.sql` once.
 
 Cost control: new calls are refused with a spoken 911 notice after `MONTHLY_CALL_MINUTES` (240) in a
 calendar month, one call lasts at most `MAX_CALL_MINUTES` (10), and the relay socket opens only with a

@@ -1,0 +1,68 @@
+# Deploys the hotline to Neon Functions and points the Twilio number at it. Needs no computer:
+# add the repository secrets below, then Actions -> Deploy to Neon -> Run workflow.
+name: Deploy to Neon
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: deploy-neon
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Check secrets
+        env: &secrets
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_PHONE_NUMBER: ${{ secrets.TWILIO_PHONE_NUMBER }}
+          OUTBOUND_CALL_TOKEN: ${{ secrets.OUTBOUND_CALL_TOKEN }}
+          HUMAN_FALLBACK_NUMBER: ${{ secrets.HUMAN_FALLBACK_NUMBER }}
+        run: bash scripts/check-deploy-secrets.sh
+
+      - name: Deploy
+        env: *secrets
+        run: npm run deploy:neon:ci
+
+      - name: Find the public URL
+        id: url
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          url=$(npx --yes neon@9.23.0 functions get dispatchline --project-id fancy-frost-14624743 --branch main -o json \
+            | jq -r 'first(.. | objects | .invocation_url // empty)')
+          test -n "$url"
+          echo "url=${url%/}" >> "$GITHUB_OUTPUT"
+
+      - name: Check the live service
+        env:
+          URL: ${{ steps.url.outputs.url }}
+        run: |
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "$URL/health"
+          # An unsigned webhook must be refused.
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/voice")" = 403
+
+      - name: Point the Twilio number at it
+        env:
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_PHONE_NUMBER: ${{ secrets.TWILIO_PHONE_NUMBER }}
+          URL: ${{ steps.url.outputs.url }}
+        run: |
+          npm run twilio:webhook -- "$URL"
+          echo "Live at $URL" >> "$GITHUB_STEP_SUMMARY"
