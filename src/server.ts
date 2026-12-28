@@ -13,7 +13,7 @@ import { openRelayConnection } from "./relay/connection.js";
 import type { CallSession } from "./relay/session.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { TRY_PAGE_CSP, tryPageHtml } from "./try-page.js";
-import { atCapacityTwiml, conversationRelayTwiml, handoffTwiml } from "./twiml.js";
+import { atCapacityTwiml, conversationRelayTwiml, handoffTwiml, transferResultTwiml } from "./twiml.js";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -147,7 +147,15 @@ export async function buildServer({
     if (!verifyTwilio(req)) return reply.code(403).send("Invalid Twilio signature");
     const body = (req.body ?? {}) as Record<string, string | undefined>;
     req.log.info({ callSid: body.CallSid, status: body.SessionStatus, handoff: body.HandoffData }, "relay session finished");
-    return reply.type("text/xml").send(handoffTwiml(body.HandoffData, config.HUMAN_FALLBACK_NUMBER));
+    return reply.type("text/xml").send(handoffTwiml(body.HandoffData, config.HUMAN_FALLBACK_NUMBER, baseUrl(req)));
+  });
+
+  // <Dial action>: called when the transfer to a human ends or could not connect.
+  app.post("/voice/transfer-result", async (req, reply) => {
+    if (!verifyTwilio(req)) return reply.code(403).send("Invalid Twilio signature");
+    const body = (req.body ?? {}) as Record<string, string | undefined>;
+    req.log.info({ callSid: body.CallSid, status: body.DialCallStatus, seconds: body.DialCallDuration }, "transfer finished");
+    return reply.type("text/xml").send(transferResultTwiml(body.DialCallStatus));
   });
 
   // Judge page that triggers an outbound call (only when outbound calls are enabled).

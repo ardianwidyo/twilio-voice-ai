@@ -5,7 +5,7 @@ import type { FastifyInstance } from "fastify";
 import { buildServer } from "../src/server.js";
 import { DispatchStore } from "../src/dispatch/store.js";
 import { MockProvider } from "../src/llm/mock.js";
-import { handoffTwiml } from "../src/twiml.js";
+import { handoffTwiml, transferResultTwiml } from "../src/twiml.js";
 import { testConfig } from "./helpers.js";
 
 let app: FastifyInstance | undefined;
@@ -89,9 +89,43 @@ describe("HTTP routes", () => {
   });
 
   it("dials the human fallback only for live-agent-handoff", () => {
-    expect(handoffTwiml(JSON.stringify({ reasonCode: "live-agent-handoff" }), "+15551230000")).toContain("<Dial>+15551230000</Dial>");
-    expect(handoffTwiml(JSON.stringify({ reasonCode: "end-call" }), "+15551230000")).toContain("<Hangup/>");
-    expect(handoffTwiml(undefined, undefined)).toContain("<Hangup/>");
+    const base = "https://example.ngrok.app";
+    expect(handoffTwiml(JSON.stringify({ reasonCode: "live-agent-handoff" }), "+15551230000", base)).toContain(
+      '<Dial action="https://example.ngrok.app/voice/transfer-result">+15551230000</Dial>',
+    );
+    expect(handoffTwiml(JSON.stringify({ reasonCode: "end-call" }), "+15551230000", base)).toContain("<Hangup/>");
+    expect(handoffTwiml(undefined, undefined, base)).toContain("<Hangup/>");
+  });
+
+  it.each(["busy", "no-answer", "failed", undefined])("gives 911 advice when the transfer ends as %s", (status) => {
+    const twiml = transferResultTwiml(status);
+
+    expect(twiml).toMatch(/<Say>[^<]*no one is available[^<]*911[^<]*<\/Say><Hangup\/>/i);
+  });
+
+  it.each(["completed", "answered"])("just hangs up after a transfer that was %s", (status) => {
+    expect(transferResultTwiml(status)).not.toContain("<Say>");
+    expect(transferResultTwiml(status)).toContain("<Hangup/>");
+  });
+
+  it("answers Twilio's signed transfer result and rejects unsigned ones", async () => {
+    const config = testConfig({ TWILIO_VALIDATE_SIGNATURE: "true", TWILIO_AUTH_TOKEN: "secret" });
+    app = await buildServer({ config, provider: new MockProvider(), logger: false });
+    const params = { CallSid: "CA1", DialCallStatus: "busy" };
+    const post = (signature: string) =>
+      app!.inject({
+        method: "POST",
+        url: "/voice/transfer-result",
+        payload: new URLSearchParams(params).toString(),
+        headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": signature },
+      });
+
+    const good = await post(twilio.getExpectedTwilioSignature("secret", "https://example.ngrok.app/voice/transfer-result", params));
+
+    expect((await post("nope")).statusCode).toBe(403);
+    expect(good.statusCode).toBe(200);
+    expect(good.headers["content-type"]).toContain("text/xml");
+    expect(good.body).toContain("911");
   });
 
   it("emits outbound_callback greeting and <Parameter> tags on /voice and forwards ticketId from /calls/outbound", async () => {

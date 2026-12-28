@@ -56,7 +56,11 @@ export function atCapacityTwiml(): string {
 }
 
 /** TwiML returned to <Connect action> after the agent sends `end`. */
-export function handoffTwiml(handoffData: string | undefined, humanFallbackNumber: string | undefined): string {
+export function handoffTwiml(
+  handoffData: string | undefined,
+  humanFallbackNumber: string | undefined,
+  publicBaseUrl: string,
+): string {
   const response = new VoiceResponse();
   let reasonCode: string | undefined;
   try {
@@ -67,9 +71,24 @@ export function handoffTwiml(handoffData: string | undefined, humanFallbackNumbe
 
   if (reasonCode === "live-agent-handoff" && humanFallbackNumber) {
     response.say("Connecting you to a person now.");
-    response.dial(humanFallbackNumber);
+    response.dial({ action: `${publicBaseUrl.replace(/\/$/, "")}/voice/transfer-result` }, humanFallbackNumber);
   } else {
     response.hangup();
   }
+  return response.toString();
+}
+
+/** DialCallStatus values that mean a person picked up. */
+const TRANSFER_CONNECTED = new Set(["completed", "answered"]);
+
+/** TwiML returned to <Dial action>: a caller nobody could take is told so instead of being cut off. */
+export function transferResultTwiml(dialCallStatus: string | undefined): string {
+  const response = new VoiceResponse();
+  if (!dialCallStatus || !TRANSFER_CONNECTED.has(dialCallStatus)) {
+    response.say(
+      "Sorry, no one is available to take your call right now. If anyone is hurt or in danger, please hang up and dial 911. Otherwise, please call us back in a few minutes. Goodbye.",
+    );
+  }
+  response.hangup();
   return response.toString();
 }

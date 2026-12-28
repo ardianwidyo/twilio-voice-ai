@@ -77,7 +77,7 @@ sequenceDiagram
 
 | Path | What it does |
 |---|---|
-| `src/server.ts` | Routes: `POST /voice`, `POST /voice/handoff`, `POST /calls/outbound`, `GET /try`, `GET /health`, WS `/relay` |
+| `src/server.ts` | Routes: `POST /voice`, `POST /voice/handoff`, `POST /voice/transfer-result`, `POST /calls/outbound`, `GET /try`, `GET /health`, WS `/relay` |
 | `src/try-page.ts`, `src/rate-limit.ts` | Judge callback page and the hourly outbound call cap |
 | `src/relay/session.ts` | One call: turn-taking, streaming, interrupts, tools, handoff |
 | `src/relay/protocol.ts` | ConversationRelay message types |
