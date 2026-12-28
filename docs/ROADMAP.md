@@ -19,7 +19,7 @@ sebelum kriteria selesai terpenuhi, kecuali fase yang ditandai *paralel*.
 | 3 | 11 Des–3 Jan | Fitur inti | Persona DispatchLine + tools dispatch nyata + test | ✅ Selesai (dinyatakan lulus oleh pemilik) |
 | 4 | 4–12 Jan | Kualitas percakapan | Latensi < 1 dtk, barge-in, DTMF, error fallback mulus | 🔄 Kode & test siap (tinggal 10 panggilan uji nyata) |
 | 5 | 13–17 Jan | Deploy | Server publik 24/7 (Neon Functions) siap ditelepon juri | 🔄 Online di Neon, webhook terpasang (tinggal 3 panggilan uji nyata) |
-| 6 | 18–24 Jan | Submission | Video < 3 mnt, README, form Devpost terkirim | 🔄 Repo & README siap (video terunggah, tinggal form Devpost) |
+| 6 | 18–24 Jan | Submission | Video < 3 mnt, README, form Devpost terkirim | ✅ Selesai (terkirim 28 Des) |
 | – | 25 Jan | Cadangan | Tidak ada pekerjaan baru | – |
 
 ---
@@ -153,7 +153,8 @@ Checklist (lihat juga `docs/hackathon-brief.md`):
 - [x] README: deskripsi DispatchLine, fitur, nomor telepon, diagram arsitektur, cara setup, cara memicu outbound call — ✅ semua bagian ada termasuk "Try it (for judges)", nomor & URL layanan terisi
 - [x] Penjelasan apa yang dibangun selama periode lomba — README "Built during the submission period"
 - [x] Video demo < 3 menit di YouTube (public), memperlihatkan panggilan nyata DispatchLine (triage + barge-in + tiket + outbound callback), tanpa musik berhak cipta — naskah: `docs/demo-video-script.md`, kartu gambar: `docs/video/`, rekam dengan `npm run demo:record` (video 2:43 selesai 28 Des, disetujui pemilik, tanpa adegan keypad & darurat; terunggah: https://youtu.be/dIR2evMvnew)
-- [ ] Form Devpost: deskripsi, link repo, link video, nomor telepon, Track 1 — draf teks siap di `docs/devpost-submission.md` (tinggal kode akses juri)
-- [ ] Kirim paling lambat **24 Jan** (buffer 1 hari)
+- [x] Form Devpost: deskripsi, link repo, link video, nomor telepon, Track 1 — teks sumber: `docs/devpost-submission.md`
+- [x] Kirim paling lambat **24 Jan** (buffer 1 hari) — terkirim 28 Des, status "Submitted"; masih bisa diedit sampai 26 Jan 08:00 WIB
+- [ ] Setelah tenggat: jangan ubah form, repo, atau video sampai pemenang diumumkan (19 Feb); jaga layanan, nomor, dan saldo Twilio tetap aktif
 
 **Kriteria selesai:** status submission di Devpost "Submitted" dan nomor masih aktif.
