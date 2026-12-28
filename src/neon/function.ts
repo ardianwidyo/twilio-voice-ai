@@ -4,6 +4,7 @@ import { upgradeWebSocket, waitUntil } from "@neon/functions";
 import { configWarnings, loadConfig } from "../config.js";
 import { createProvider } from "../llm/index.js";
 import { createNeonHandler } from "./handler.js";
+import { consoleLogger } from "./logger.js";
 import { NeonState } from "./state.js";
 
 async function start() {
@@ -24,6 +25,7 @@ async function start() {
     }),
     upgrade: (request) => upgradeWebSocket(request),
     waitUntil,
+    logger: consoleLogger(config.LOG_LEVEL),
   });
 }
 

@@ -20,6 +20,7 @@
     "twilio:webhook": "tsx scripts/set-webhook.ts",
     "deploy:neon": "npx --yes neon@9.23.0 deploy --project-id fancy-frost-14624743 --branch main --env .env --no-env-pull",
     "deploy:neon:ci": "npx --yes neon@9.23.0 deploy --project-id fancy-frost-14624743 --branch main --yes --no-env-pull",
+    "demo:record": "tsx scripts/record-demo.ts",
     "rehearse": "tsx scripts/rehearse.ts"
   },
   "dependencies": {
