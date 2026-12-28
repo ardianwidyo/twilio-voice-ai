@@ -114,7 +114,7 @@ DispatchLine is a roadside assistance dispatcher you can call.
 - Real fleet and location data (live GPS of tow units, address geocoding instead of ZIP codes).
 - SMS confirmation with the ticket ID and a live tracking link.
 - Spanish and other languages through ConversationRelay's language switching.
-- Persistent ticket storage and an operator dashboard for human dispatchers.
+- An operator dashboard for human dispatchers.
 
 ---
 

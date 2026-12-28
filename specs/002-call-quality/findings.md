@@ -164,3 +164,21 @@ real-call table above stays open.
 Time to first token over 7 turns: median 990 ms, range 747–1345 ms, network from Indonesia included.
 About an hour earlier the same service took about 3.2 s per turn while Gemini was slow, so check Gemini
 right before recording the demo.
+
+## Real calls to the live service (Neon Functions)
+
+**2026-12-28.** Three calls placed by the live service to one Indonesian mobile, recorded with
+`npm run demo:record`. This is the first check of real speech-to-text, voice and audio on Neon.
+
+| Call | Length | Result |
+|---|---|---|
+| New caller, flat tire | 2:50 | Ticket `DL-1009` created and read back, clean goodbye |
+| ETA callback for `DL-1009` | 0:34 | Status looked up, ETA spoken, clean goodbye |
+| Same caller, second flat tire | 2:16 | Existing ticket found and offered first, then `DL-1012` created on request |
+
+- Time to first token over 19 turns: median 777 ms, range 369–5991 ms. Two turns of the third call took
+  over 5 s.
+- Speech-to-text misheard accented, quiet speech ("flat tire" became "And a few"). The agent asked again
+  and recovered each time.
+- **Not covered:** keypad ZIP and the emergency transfer on a real call, a caller dialing in, and other
+  networks.

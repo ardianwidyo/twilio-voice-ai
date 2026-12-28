@@ -152,7 +152,7 @@ Checklist (lihat juga `docs/hackathon-brief.md`):
 - [x] Repo GitHub **public**, LICENSE MIT terdeteksi di panel *About* — sudah public, MIT terdeteksi GitHub
 - [x] README: deskripsi DispatchLine, fitur, nomor telepon, diagram arsitektur, cara setup, cara memicu outbound call — ✅ semua bagian ada termasuk "Try it (for judges)", nomor & URL layanan terisi
 - [x] Penjelasan apa yang dibangun selama periode lomba — README "Built during the submission period"
-- [ ] Video demo < 3 menit di YouTube (public), memperlihatkan panggilan nyata DispatchLine (inbound + barge-in + DTMF + outbound callback), tanpa musik berhak cipta — naskah: `docs/demo-video-script.md`, kartu gambar: `docs/video/`, rekam dengan `npm run demo:record` (tinggal deploy perbaikan log, 3 rekaman, edit, unggah)
+- [ ] Video demo < 3 menit di YouTube (public), memperlihatkan panggilan nyata DispatchLine (triage + barge-in + tiket + outbound callback), tanpa musik berhak cipta — naskah: `docs/demo-video-script.md`, kartu gambar: `docs/video/`, rekam dengan `npm run demo:record` (video 2:43 selesai 28 Des, disetujui pemilik, tanpa adegan keypad & darurat; tinggal unggah dengan teks `docs/video/youtube.md`)
 - [ ] Form Devpost: deskripsi, link repo, link video, nomor telepon, Track 1 — draf teks siap di `docs/devpost-submission.md` (tinggal link video & kode akses juri)
 - [ ] Kirim paling lambat **24 Jan** (buffer 1 hari)
 
