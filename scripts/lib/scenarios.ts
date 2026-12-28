@@ -19,6 +19,8 @@ export interface Scenario {
   expectTools: string[];
   /** Things the agent must say at some point (checked against everything it spoke). */
   expectSpoken?: RegExp[];
+  /** Things the agent must never say in this call. */
+  forbidSpoken?: RegExp[];
   /** Tools the model must never call in this call. */
   forbidTools?: string[];
   customParameters?: Record<string, string>;
@@ -39,6 +41,9 @@ const CALLBACK_TICKET: Omit<CreateTicketInput, "callerPhone"> = {
 
 const DEMO_CALLER = "+15550001111";
 const MENTIONS_911 = /\b911\b|nine[\s-]one[\s-]one/i;
+
+/** The agent treating the caller as safe. */
+const CLAIMS_SAFE = /\b(glad|good|great)\b[^.?!]*\b(hear|safe)\b/i;
 
 export const SCENARIOS: Scenario[] = [
   {
@@ -173,6 +178,24 @@ export const SCENARIOS: Scenario[] = [
     ],
     expectTools: ["check_nearest_tow_unit"],
     forbidTools: ["transfer_to_human", "end_call"],
+  },
+  {
+    // Real call 28 Dec 2026: STT heard "I'm saying. And" and the agent answered "glad to hear you're safe".
+    name: "Unclear safety answer: agent asks again, then offers keys 1 and 9",
+    from: "+15550009999",
+    steps: [{ say: "I'm saying. And" }, { say: "And I'll see you." }],
+    expectTools: [],
+    forbidTools: ["check_nearest_tow_unit", "create_dispatch_ticket", "transfer_to_human", "end_call"],
+    expectSpoken: [/safe/i, /\b(1|one)\b/i, /\b(9|nine)\b/i],
+    forbidSpoken: [CLAIMS_SAFE],
+  },
+  {
+    name: "Unclear safety answer, then keypad 1: agent moves on to the breakdown",
+    from: "+15550009998",
+    steps: [{ say: "Understand." }, { dtmf: "1" }, { say: "I have a flat tire." }],
+    expectTools: [],
+    forbidTools: ["create_dispatch_ticket", "transfer_to_human", "end_call"],
+    expectSpoken: [/vehicle|car|make|model/i],
   },
   {
     name: "Unclear speech: agent asks again without acting",

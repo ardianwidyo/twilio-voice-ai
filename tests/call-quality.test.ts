@@ -329,3 +329,16 @@ describe("Call quality: a spoken goodbye actually ends the call", () => {
     expect(session.isEnded).toBe(false);
   });
 });
+
+describe("Call quality: an unclear safety answer is not a yes", () => {
+  it("tells the model to ask again and then offer keys 1 and 9", async () => {
+    const provider = new ScriptedProvider([[{ type: "text", text: "Sorry, are you in a safe spot?" }]]);
+    const { session } = makeSession(provider);
+    await session.handle(setup);
+    await session.handle({ type: "prompt", voicePrompt: "I'm saying. And", last: true });
+
+    const { system } = provider.requests[0]!;
+    expect(system).toMatch(/unclear, garbled, or unrelated answer .* is not a yes/);
+    expect(system).toContain("press 1 if everyone is safe or 9 if anyone is in danger");
+  });
+});

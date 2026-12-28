@@ -128,7 +128,9 @@ function report(scenario: Scenario, log: TurnLog, ended: boolean): boolean {
   const forbidden = (scenario.forbidTools ?? []).filter((t) => called.includes(t));
   const said = log.transcript.join(" ");
   const unsaid = (scenario.expectSpoken ?? []).filter((pattern) => !pattern.test(said));
+  const wronglySaid = (scenario.forbidSpoken ?? []).filter((pattern) => pattern.test(said));
   const failures = [
+    ...wronglySaid.map((pattern) => `agent must not say ${pattern}`),
     ...unsaid.map((pattern) => `agent never said ${pattern}`),
     ...missing.map((t) => `expected tool ${t} was not called`),
     ...forbidden.map((t) => `tool ${t} must not be called`),
