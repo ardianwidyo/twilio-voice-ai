@@ -1,7 +1,7 @@
 # Devpost submission draft — DispatchLine
 
-Paste-ready text for the Devpost project page. Fill the remaining placeholders before the deadline
-(25 Jan 2027, 5 PM PT): **YouTube video link** and, in the private testing instructions, the **access code**.
+Paste-ready text for the Devpost project page. Fill the remaining placeholder before the deadline
+(25 Jan 2027, 5 PM PT): the **access code**, only in the private testing instructions on Devpost.
 
 ---
 
@@ -22,7 +22,7 @@ Track 1 — The Voice AI Agent
 - Phone number: +1 915 350 6814
 - Judge callback page: https://br-round-leaf-blnhaeyq-dispatchline.compute.c-17.us-east-1.aws.neon.tech/try
 - GitHub: https://github.com/ardianwidyo/twilio-voice-ai
-- Demo video: *(YouTube link, fill in)*
+- Demo video: https://youtu.be/dIR2evMvnew
 
 ---
 
